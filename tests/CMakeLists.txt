@@ -6,3 +6,5 @@ function(cc_add_test name)
 endfunction()
 
 cc_add_test(test_mainwindow test_mainwindow.cpp)
+cc_add_test(test_database test_database.cpp)
+cc_add_test(test_contactstore test_contactstore.cpp)

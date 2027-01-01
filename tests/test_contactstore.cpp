@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "database/Database.h"
+#include "database/SqlHelpers.h"
+#include "logbook/ContactStore.h"
+
+#include <QTemporaryDir>
+#include <QTimeZone>
+#include <QtTest>
+
+#include <memory>
+
+// Every callsign here is made up.
+class TestContactStore : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::unique_ptr<QTemporaryDir> m_dir;
+    std::unique_ptr<Database> m_db;
+    std::unique_ptr<ContactStore> m_store;
+    qint64 m_person = 0, m_club = 0;
+    qint64 m_personal = 0, m_former = 0, m_clubCall = 0, m_event = 0;
+
+    Contact make(const QString &call, std::optional<qint64> ownCall) const
+    {
+        Contact c;
+        c.time = QDateTime(QDate(2026, 3, 4), QTime(1, 2, 3), QTimeZone::utc());
+        c.band = QStringLiteral("40M");
+        c.mode = QStringLiteral("SSB");
+        c.call = call;
+        c.state = QStringLiteral("IA");
+        c.ownCallId = ownCall;
+        return c;
+    }
+
+    qint64 add(const Contact &c)
+    {
+        const auto ids = m_store->addExchange({c});
+        return ids ? ids->first() : -1;
+    }
+
+    Claim progressive(qint64 applicant, qint64 contact) const
+    {
+        Claim k;
+        k.applicantId = applicant;
+        k.contactId = contact;
+        k.award = QStringLiteral("points");
+        k.progressive = true;
+        k.level = QStringLiteral("100");
+        return k;
+    }
+
+    int count(const QString &table) const
+    {
+        auto q = Sql::run(m_db->connection(), QStringLiteral("SELECT count(*) FROM ") + table);
+        return q && q->next() ? q->value(0).toInt() : -1;
+    }
+
+private slots:
+    void init()
+    {
+        m_dir = std::make_unique<QTemporaryDir>();
+        m_db = std::make_unique<Database>();
+        const auto r = m_db->open(m_dir->filePath(QStringLiteral("log.db")));
+        QVERIFY2(r, qPrintable(r.error_or(QString())));
+        m_store = std::make_unique<ContactStore>(m_db->connection());
+
+        m_person = m_store->addApplicant(QStringLiteral("Operator")).value_or(-1);
+        m_club = m_store->addApplicant(QStringLiteral("Club")).value_or(-1);
+        m_personal = m_store->addOwnCall({0, QStringLiteral("q0aaa"), OwnCallKind::Personal, m_person, {}, {}}).value_or(-1);
+        m_former = m_store->addOwnCall({0, QStringLiteral("Q0OLD"), OwnCallKind::Former, m_person, {}, {}}).value_or(-1);
+        m_clubCall = m_store->addOwnCall({0, QStringLiteral("Q0CLB"), OwnCallKind::Club, m_club, {}, {}}).value_or(-1);
+        m_event = m_store->addOwnCall({0, QStringLiteral("Q0E"), OwnCallKind::SpecialEvent, std::nullopt, QDate(2026, 3, 1), QDate(2026, 3, 14)}).value_or(-1);
+        for (const qint64 id : {m_person, m_club, m_personal, m_former, m_clubCall, m_event})
+            QVERIFY(id > 0);
+    }
+
+    void cleanup()
+    {
+        m_store.reset();
+        m_db.reset();
+        m_dir.reset();
+    }
+
+    void ownCallsRoundTrip()
+    {
+        const auto calls = m_store->ownCalls();
+        QVERIFY(calls);
+        QCOMPARE(calls->size(), 4);
+        QCOMPARE(calls->at(0).call, QStringLiteral("Q0AAA"));
+        QCOMPARE(calls->at(1).kind, OwnCallKind::Former);
+        QCOMPARE(calls->at(3).applicantId, std::nullopt);
+        QCOMPARE(calls->at(3).validTo, QDate(2026, 3, 14));
+        // Only special event calls may lack an applicant, and they must.
+        QVERIFY(!m_store->addOwnCall({0, QStringLiteral("Q0BAD"), OwnCallKind::Club, std::nullopt, {}, {}}));
+        QVERIFY(!m_store->addOwnCall({0, QStringLiteral("Q0F"), OwnCallKind::SpecialEvent, m_person, {}, {}}));
+    }
+
+    void everyFieldRoundTrips()
+    {
+        Contact c = make(QStringLiteral("Q1ABC"), m_personal);
+        c.freqMhz = 7.188;
+        c.designator = Designator::Mobile;
+        c.holder = 2;
+        c.ownDesignator = Designator::Portable;
+        c.ownState = QStringLiteral("WI");
+        c.rstSent = QStringLiteral("59");
+        c.rstRcvd = QStringLiteral("57");
+        c.name = QStringLiteral("Zoë");
+        c.city = QStringLiteral("City");
+        c.county = QStringLiteral("County");
+        c.country = QStringLiteral("Country");
+        c.grid = QStringLiteral("EN42");
+        c.netName = QStringLiteral("Net");
+        c.ncsCall = QStringLiteral("Q2NCS");
+        c.remarks = QStringLiteral("Remarks");
+        c.qslRcvd = QslReceived::Received;
+        c.qslSent = QslSent::DirectNotSent;
+        c.qslRcvdDate = QDate(2026, 4, 5);
+        c.qslSentDate = QDate(2026, 4, 6);
+        c.qslRoute = QStringLiteral("Direct");
+        c.id = add(c);
+        QVERIFY(c.id > 0);
+        QCOMPARE(m_store->contact(c.id).value_or(Contact{}), c);
+
+        // One flag at a time, so that swapped columns cannot cancel out.
+        for (bool Contact::*flag : {&Contact::stateCapital, &Contact::yl, &Contact::twoLetter,
+                                    &Contact::dx, &Contact::combo, &Contact::officer,
+                                    &Contact::masters}) {
+            c.*flag = true;
+            QVERIFY(m_store->updateContact(c));
+            QCOMPARE(m_store->contact(c.id).value_or(Contact{}), c);
+            c.*flag = false;
+        }
+    }
+
+    void timesAreStoredAsUtc()
+    {
+        Contact c = make(QStringLiteral("Q1ABC"), m_personal);
+        c.time = QDateTime(QDate(2026, 3, 3), QTime(20, 2, 3), QTimeZone::fromSecondsAheadOfUtc(-5 * 3600));
+        const auto saved = m_store->contact(add(c));
+        QVERIFY(saved);
+        QCOMPARE(saved->time, c.time);
+        QCOMPARE(saved->time.date(), QDate(2026, 3, 4));
+
+        c.time = {};
+        QVERIFY(!m_store->addExchange({c}));
+    }
+
+    void exchangeIsLinked()
+    {
+        const auto ids = m_store->addExchange({make(QStringLiteral("Q1ABC"), m_personal),
+                                               make(QStringLiteral("Q1ABC"), m_clubCall),
+                                               make(QStringLiteral("Q1ABC"), m_event)});
+        QVERIFY(ids);
+        const auto first = m_store->contact(ids->first());
+        QVERIFY(first && first->groupId);
+        const auto group = m_store->contactsInGroup(*first->groupId);
+        QVERIFY(group);
+        QCOMPARE(group->size(), 3);
+        QCOMPARE(group->at(1).ownCallId, std::optional(m_clubCall));
+
+        for (const qint64 id : *ids)
+            QVERIFY(m_store->removeContact(id));
+        QCOMPARE(count(QStringLiteral("contact_group")), 0);
+    }
+
+    void exchangeIsAllOrNothing()
+    {
+        QVERIFY(!m_store->addExchange({make(QStringLiteral("Q1ABC"), m_personal),
+                                       make(QString(), m_clubCall)}));
+        QCOMPARE(count(QStringLiteral("contact")), 0);
+        QCOMPARE(count(QStringLiteral("contact_group")), 0);
+    }
+
+    void callKeys_data()
+    {
+        QTest::addColumn<QString>("call");
+        QTest::addColumn<QString>("state");
+        QTest::addColumn<int>("holder");
+        QTest::addColumn<QString>("key");
+        QTest::newRow("fixed ignores state") << " q1abc " << "ia" << 1 << "Q1ABC";
+        QTest::newRow("mobile") << "Q1ABC/M" << "ia" << 1 << "Q1ABC/M@IA";
+        QTest::newRow("portable") << "q1abc/p" << "WI" << 1 << "Q1ABC/P@WI";
+        QTest::newRow("reissued") << "Q1ABC" << "IA" << 2 << "Q1ABC#2";
+    }
+
+    void callKeys()
+    {
+        QFETCH(QString, call);
+        QFETCH(QString, state);
+        QFETCH(int, holder);
+        Contact c;
+        c.call = call;
+        c.state = state;
+        c.holder = holder;
+        normalize(c);
+        QTEST(callKey(c), "key");
+    }
+
+    void claimSpendsCallOncePerTrack()
+    {
+        const qint64 first = add(make(QStringLiteral("Q1ABC"), m_personal));
+        QVERIFY(m_store->addClaim(progressive(m_person, first)));
+
+        // The former call shares the history; another level does not help.
+        const qint64 again = add(make(QStringLiteral("Q1ABC"), m_former));
+        Claim k = progressive(m_person, again);
+        k.level = QStringLiteral("500");
+        QVERIFY(!m_store->addClaim(k));
+
+        // Other awards may use the same call.
+        k.progressive = false;
+        k.award = QStringLiteral("was");
+        QVERIFY(m_store->addClaim(k));
+
+        // Another band, and the same call mobile, are both new.
+        Contact band = make(QStringLiteral("Q1ABC"), m_personal);
+        band.band = QStringLiteral("75M");
+        QVERIFY(m_store->addClaim(progressive(m_person, add(band))));
+        const qint64 mobile = add(make(QStringLiteral("Q1ABC/M"), m_personal));
+        QVERIFY(m_store->addClaim(progressive(m_person, mobile)));
+
+        // The club's history is its own.
+        const qint64 club = add(make(QStringLiteral("Q1ABC"), m_clubCall));
+        QVERIFY(m_store->addClaim(progressive(m_club, club)));
+    }
+
+    void claimMustBelongToApplicant()
+    {
+        const qint64 personal = add(make(QStringLiteral("Q1ABC"), m_personal));
+        const qint64 event = add(make(QStringLiteral("Q1ABC"), m_event));
+        const qint64 unknown = add(make(QStringLiteral("Q1DEF"), std::nullopt));
+        QVERIFY(!m_store->addClaim(progressive(m_club, personal)));
+        QVERIFY(!m_store->addClaim(progressive(m_person, event)));
+        QVERIFY(m_store->addClaim(progressive(m_person, unknown)));
+
+        // Filling in the unknown call later must respect the claim.
+        Contact c = m_store->contact(unknown).value_or(Contact{});
+        c.ownCallId = m_clubCall;
+        QVERIFY(!m_store->updateContact(c));
+        c.ownCallId = m_event;
+        QVERIFY(!m_store->updateContact(c));
+        c.ownCallId = m_former;
+        QVERIFY(m_store->updateContact(c));
+    }
+
+    void editsCannotBreakClaims()
+    {
+        const qint64 first = add(make(QStringLiteral("Q1ABC"), m_personal));
+        const qint64 second = add(make(QStringLiteral("Q1ABD"), m_personal));
+        QVERIFY(m_store->addClaim(progressive(m_person, first)));
+        QVERIFY(m_store->addClaim(progressive(m_person, second)));
+
+        Contact c = m_store->contact(second).value_or(Contact{});
+        c.call = QStringLiteral("Q1ABC");
+        QVERIFY(!m_store->updateContact(c));
+        c.call = QStringLiteral("Q1ABE");
+        QVERIFY(m_store->updateContact(c));
+        auto q = Sql::run(m_db->connection(),
+                          QStringLiteral("SELECT call_key FROM claim WHERE contact_id = ?"), {second});
+        QVERIFY(q && q->next());
+        QCOMPARE(q->value(0).toString(), QStringLiteral("Q1ABE"));
+
+        QVERIFY(!m_store->removeContact(first));
+    }
+};
+
+QTEST_MAIN(TestContactStore)
+#include "test_contactstore.moc"

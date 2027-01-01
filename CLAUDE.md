@@ -9,7 +9,8 @@ Century Club nets, written in C++23 with Qt 6. It replaces ccLogger. It is a
 separate application from [NF0T Logger](https://github.com/NF0T/NF0T-Logger),
 with a different purpose; the two exchange contacts only through ADIF.
 
-Status: the scaffold only. Update this file as modules land.
+Status: the logbook database exists; the window is still empty. Update this
+file as modules land.
 
 ## Personal data stays out of the repo
 
@@ -42,6 +43,8 @@ builds use MSYS2 UCRT64; macOS builds use Homebrew Qt.
 ```
 libs/nf0t-core/     Git submodule: shared ADIF, callsign, grid, band plan and lookup code
 src/app/            main()
+src/database/       Logbook file, migrations, SQL helpers
+src/logbook/        Contact types and ContactStore, the only code that writes contacts
 src/ui/             Main window and widgets
 tests/              Qt Test executables, one per component
 .githooks/          Personal data guard
@@ -55,6 +58,13 @@ link.
 **The app owns its database schema.** Its tables, migrations and version table
 live in this repo. Do not use nf0t-core's `qsos` table or its SQL backends:
 their unique key cannot hold several records made from one radio contact.
+
+**Own calls and applicants.** One exchange on the air can produce several
+contacts: one per own call (personal, club, special event) and per state on a
+state line. They are linked in a `contact_group`. Award claims belong to an
+`applicant` (a person or a club), never to a callsign: a person's former calls
+share their history, a club has its own, and special event calls have none.
+The database enforces this and the no-reuse rule for progressive awards.
 
 **Schema changes** are always a new migration. Never alter an existing one.
 
