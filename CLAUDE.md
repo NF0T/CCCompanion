@@ -1,0 +1,86 @@
+# CLAUDE.md — CC Companion
+
+Developer guide for Claude Code and human contributors.
+
+## Project overview
+
+CC Companion is a cross-platform logger and award companion for the 3905
+Century Club nets, written in C++23 with Qt 6. It replaces ccLogger. It is a
+separate application from [NF0T Logger](https://github.com/NF0T/NF0T-Logger),
+with a different purpose; the two exchange contacts only through ADIF.
+
+Status: the scaffold only. Update this file as modules land.
+
+## Personal data stays out of the repo
+
+Never commit a real log, QSL card images or any ccLogger data file, and never
+paste real log rows into issues, PRs or docs. They hold other operators' names
+and addresses, and git history keeps them.
+
+- Tests use made-up calls and contacts.
+- Tests against a real log take its path at run time and are skipped when it
+  is not given. CI never has one.
+- ccLogger folders are only ever opened read-only.
+- Enable the guard once per clone: `git config core.hooksPath .githooks`.
+  CI repeats the check. An app asset the guard refuses needs an exception in
+  both `.gitignore` and `.githooks/check-no-data.sh`.
+
+## Build and test
+
+```bash
+git submodule update --init
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Set `QT_QPA_PLATFORM=offscreen` to run the tests without a display. Windows
+builds use MSYS2 UCRT64; macOS builds use Homebrew Qt.
+
+## Source layout
+
+```
+libs/nf0t-core/     Git submodule: shared ADIF, callsign, grid, band plan and lookup code
+src/app/            main()
+src/ui/             Main window and widgets
+tests/              Qt Test executables, one per component
+.githooks/          Personal data guard
+```
+
+Everything except `main()` is in the `cccompanion-lib` target, which the tests
+link.
+
+## Architecture rules
+
+**The app owns its database schema.** Its tables, migrations and version table
+live in this repo. Do not use nf0t-core's `qsos` table or its SQL backends:
+their unique key cannot hold several records made from one radio contact.
+
+**Schema changes** are always a new migration. Never alter an existing one.
+
+**Database operations** return `std::expected<T, QString>` and are marked
+`[[nodiscard]]`. Never throw from database code.
+
+**Changing nf0t-core:** never commit library changes from this repo. Open a PR
+to `NF0T/nf0t-core`, tag it, then open a PR here that moves the submodule to
+the tag. Never point the submodule at an untagged commit. Shared code must not
+constrain either app.
+
+**Credentials** go in the system keychain, never in plain settings.
+
+## Workflow
+
+- Branch off `develop`; PRs squash-merge into `develop`.
+- A release is a merge commit from `develop` to `main`. Never merge to `main`
+  for any other reason without being asked.
+- Linux and Windows checks are required on both branches. macOS is required on
+  `main` only; when it is red, find out why before merging.
+
+## Code conventions
+
+- C++23, `CMAKE_CXX_EXTENSIONS OFF`: no GNU or MSVC extensions
+- No `M_PI`; use `std::numbers::pi`
+- Qt signal/slot syntax: always new-style (`&Class::signal`)
+- `QStringLiteral` for string literals used with Qt APIs; `tr()` for UI text
+- Comments explain *why* when it is not obvious, never *what*
+- Every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`
