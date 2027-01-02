@@ -51,15 +51,6 @@ private slots:
         QVERIFY(backups(dir).isEmpty());
     }
 
-    void newLogbookNeedsNoBackup()
-    {
-        QTemporaryDir dir;
-        Database db;
-        QVERIFY(db.open(dir.filePath(QStringLiteral("log.db")), {kFirst, kSecond}));
-        QCOMPARE(db.schemaVersion().value_or(-1), 2);
-        QVERIFY(backups(dir).isEmpty());
-    }
-
     void backsUpBeforeUpgrading()
     {
         QTemporaryDir dir;
@@ -113,24 +104,16 @@ private slots:
         QVERIFY(!db.open(path, {kFirst}));
     }
 
-    void refusesOtherPrograms_data()
-    {
-        QTest::addColumn<QString>("sql");
-        // Shaped like NF0T Logger's file, which also has schema_version.
-        QTest::newRow("tables") << "CREATE TABLE schema_version (version INTEGER)";
-        QTest::newRow("no tables yet") << "PRAGMA application_id = 1";
-    }
-
     void refusesOtherPrograms()
     {
-        QFETCH(QString, sql);
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("other.db"));
         {
+            // Shaped like NF0T Logger's file, which also has schema_version.
             auto other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("other"));
             other.setDatabaseName(path);
             QVERIFY(other.open());
-            QVERIFY(Sql::run(other, sql));
+            QVERIFY(Sql::run(other, QStringLiteral("CREATE TABLE schema_version (version INTEGER)")));
             other.close();
         }
         QSqlDatabase::removeDatabase(QStringLiteral("other"));

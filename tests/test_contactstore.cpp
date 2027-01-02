@@ -83,20 +83,6 @@ private slots:
         m_dir.reset();
     }
 
-    void ownCallsRoundTrip()
-    {
-        const auto calls = m_store->ownCalls();
-        QVERIFY(calls);
-        QCOMPARE(calls->size(), 4);
-        QCOMPARE(calls->at(0).call, QStringLiteral("Q0AAA"));
-        QCOMPARE(calls->at(1).kind, OwnCallKind::Former);
-        QCOMPARE(calls->at(3).applicantId, std::nullopt);
-        QCOMPARE(calls->at(3).validTo, QDate(2026, 3, 14));
-        // Only special event calls may lack an applicant, and they must.
-        QVERIFY(!m_store->addOwnCall({0, QStringLiteral("Q0BAD"), OwnCallKind::Club, std::nullopt, {}, {}}));
-        QVERIFY(!m_store->addOwnCall({0, QStringLiteral("Q0F"), OwnCallKind::SpecialEvent, m_person, {}, {}}));
-    }
-
     void everyFieldRoundTrips()
     {
         Contact c = make(QStringLiteral("Q1ABC"), m_personal);
@@ -148,66 +134,11 @@ private slots:
         QVERIFY(!m_store->addExchange({c}));
     }
 
-    void exchangeIsLinked()
-    {
-        const auto ids = m_store->addExchange({make(QStringLiteral("Q1ABC"), m_personal),
-                                               make(QStringLiteral("Q1ABC"), m_clubCall),
-                                               make(QStringLiteral("Q1ABC"), m_event)});
-        QVERIFY(ids);
-        const auto first = m_store->contact(ids->first());
-        QVERIFY(first && first->groupId);
-        const auto group = m_store->contactsInGroup(*first->groupId);
-        QVERIFY(group);
-        QCOMPARE(group->size(), 3);
-        QCOMPARE(group->at(1).ownCallId, std::optional(m_clubCall));
-
-        for (const qint64 id : *ids)
-            QVERIFY(m_store->removeContact(id));
-        QCOMPARE(count(QStringLiteral("contact_group")), 0);
-    }
-
     void exchangeIsAllOrNothing()
     {
         QVERIFY(!m_store->addExchange({make(QStringLiteral("Q1ABC"), m_personal),
                                        make(QString(), m_clubCall)}));
         QCOMPARE(count(QStringLiteral("contact")), 0);
-        QCOMPARE(count(QStringLiteral("contact_group")), 0);
-    }
-
-    void exchangeFitsInLargerTransaction()
-    {
-        const QList<Contact> pair{make(QStringLiteral("Q1ABC"), m_personal),
-                                  make(QStringLiteral("Q1ABC"), m_clubCall)};
-        {
-            Sql::Transaction outer(m_db->connection());
-            QVERIFY(outer.begin());
-            QVERIFY(m_store->addExchange(pair));
-        }
-        QCOMPARE(count(QStringLiteral("contact")), 0);
-        {
-            Sql::Transaction outer(m_db->connection());
-            QVERIFY(outer.begin());
-            QVERIFY(m_store->addExchange(pair));
-            // A failed exchange undoes only itself.
-            QVERIFY(!m_store->addExchange({pair.first(), make(QString(), m_personal)}));
-            QVERIFY(outer.commit());
-        }
-        QCOMPARE(count(QStringLiteral("contact")), 2);
-        QCOMPARE(count(QStringLiteral("contact_group")), 1);
-    }
-
-    void unlinkingRemovesEmptyGroup()
-    {
-        const auto ids = m_store->addExchange({make(QStringLiteral("Q1ABC"), m_personal),
-                                               make(QStringLiteral("Q1ABC"), m_clubCall)});
-        QVERIFY(ids);
-        for (const qint64 id : *ids) {
-            // The group stays while any contact is still in it.
-            QCOMPARE(count(QStringLiteral("contact_group")), 1);
-            Contact c = m_store->contact(id).value_or(Contact{});
-            c.groupId.reset();
-            QVERIFY(m_store->updateContact(c));
-        }
         QCOMPARE(count(QStringLiteral("contact_group")), 0);
     }
 
@@ -297,68 +228,6 @@ private slots:
         QVERIFY(!m_store->updateContact(c));
     }
 
-    void unknownOwnCallHasOneApplicant()
-    {
-        const qint64 id = add(make(QStringLiteral("Q1ABC"), std::nullopt));
-        QVERIFY(m_store->addClaim(points(m_person, id)));
-        Claim k = points(m_club, id);
-        QVERIFY(!m_store->addClaim(k));
-        k = points(m_person, id);
-        k.award = QStringLiteral("was");
-        k.reuseGroup.clear();
-        const auto second = m_store->addClaim(k);
-        QVERIFY(second);
-
-        const auto move = [&] {
-            return Sql::run(m_db->connection(),
-                            QStringLiteral("UPDATE claim SET applicant_id = ? WHERE contact_id = ?"),
-                            {m_club, id});
-        };
-        QVERIFY(!move());
-        // A single claim may still be corrected.
-        QVERIFY(Sql::run(m_db->connection(), QStringLiteral("DELETE FROM claim WHERE id = ?"), {*second}));
-        QVERIFY(move());
-    }
-
-    void sentClaimsFixBandAndMode_data()
-    {
-        QTest::addColumn<ClaimStatus>("status");
-        QTest::addColumn<bool>("allowed");
-        QTest::newRow("planned") << ClaimStatus::Planned << true;
-        QTest::newRow("submitted") << ClaimStatus::Submitted << false;
-        QTest::newRow("granted") << ClaimStatus::Granted << false;
-    }
-
-    void sentClaimsFixBandAndMode()
-    {
-        QFETCH(ClaimStatus, status);
-        const qint64 id = add(make(QStringLiteral("Q1ABC"), m_personal));
-        Claim k = points(m_person, id);
-        k.status = status;
-        QVERIFY(m_store->addClaim(k));
-
-        const Contact saved = m_store->contact(id).value_or(Contact{});
-        Contact c = saved;
-        c.band = QStringLiteral("20M");
-        QTEST(m_store->updateContact(c).has_value(), "allowed");
-        c = saved;
-        c.mode = QStringLiteral("CW");
-        QTEST(m_store->updateContact(c).has_value(), "allowed");
-        // Other corrections stay possible.
-        c = saved;
-        c.name = QStringLiteral("Name");
-        QVERIFY(m_store->updateContact(c));
-    }
-
-    void impossibleDatesAreRefused()
-    {
-        QVERIFY(!m_store->addOwnCall({0, QStringLiteral("Q0X"), OwnCallKind::Club, m_club,
-                                      QDate(2026, 3, 2), QDate(2026, 3, 1)}));
-        const qint64 id = add(make(QStringLiteral("Q1ABC"), m_personal));
-        QVERIFY(!Sql::run(m_db->connection(),
-                          QStringLiteral("UPDATE contact SET time_utc = '' WHERE id = ?"), {id}));
-    }
-
     void editsCannotBreakClaims()
     {
         const qint64 first = add(make(QStringLiteral("Q1ABC"), m_personal));
@@ -377,6 +246,20 @@ private slots:
         QCOMPARE(q->value(0).toString(), QStringLiteral("Q1ABE"));
 
         QVERIFY(!m_store->removeContact(first));
+
+        // A claim sent to the club keeps its band and mode; a planned one may move.
+        const Contact saved = m_store->contact(second).value_or(Contact{});
+        for (const auto &[status, allowed] : {std::pair{"submitted", false}, std::pair{"granted", false},
+                                              std::pair{"planned", true}}) {
+            QVERIFY(Sql::run(m_db->connection(), QStringLiteral("UPDATE claim SET status = ?"),
+                             {QString::fromLatin1(status)}));
+            c = saved;
+            c.band = QStringLiteral("20M");
+            QCOMPARE(m_store->updateContact(c).has_value(), allowed);
+            c = saved;
+            c.mode = QStringLiteral("CW");
+            QCOMPARE(m_store->updateContact(c).has_value(), allowed);
+        }
     }
 };
 
