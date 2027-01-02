@@ -28,6 +28,8 @@ if(NOT EXISTS "${CMAKE_SOURCE_DIR}/libs/nf0t-core/CMakeLists.txt")
         "  git submodule update --init\n"
         "GitHub's source archives do not include it; use git clone --recursive.")
 endif()
+# nf0t-core's own CI runs its tests on the same platforms for every tag.
+option(NF0T_CORE_BUILD_TESTS "Build the nf0t-core unit tests" OFF)
 add_subdirectory(libs/nf0t-core)
 add_subdirectory(src)
 add_subdirectory(tests)

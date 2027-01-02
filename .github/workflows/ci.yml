@@ -51,7 +51,7 @@ jobs:
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error
 
   build-windows:
     name: Windows (MSYS2 UCRT64)
@@ -85,7 +85,7 @@ jobs:
         shell: msys2 {0}
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error
 
   # Required on main only: GitHub sometimes has no Mac runners. When this is
   # red, find out why before merging.
@@ -112,4 +112,4 @@ jobs:
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error
