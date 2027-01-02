@@ -8,6 +8,8 @@ add_library(cccompanion-lib STATIC
     logbook/Contact.h
     logbook/ContactStore.cpp
     logbook/ContactStore.h
+    migrate/ParadoxTable.cpp
+    migrate/ParadoxTable.h
     ui/MainWindow.cpp
     ui/MainWindow.h
 )
