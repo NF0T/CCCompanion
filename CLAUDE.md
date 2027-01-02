@@ -9,8 +9,8 @@ Century Club nets, written in C++23 with Qt 6. It replaces ccLogger. It is a
 separate application from [NF0T Logger](https://github.com/NF0T/NF0T-Logger),
 with a different purpose; the two exchange contacts only through ADIF.
 
-Status: the logbook database exists; the window is still empty. Update this
-file as modules land.
+Status: the logbook database and the ccLogger table reader exist; the window is
+still empty. Update this file as modules land.
 
 ## Personal data stays out of the repo
 
@@ -45,6 +45,7 @@ libs/nf0t-core/     Git submodule: shared ADIF, callsign, grid, band plan and lo
 src/app/            main()
 src/database/       Logbook file, migrations, SQL helpers
 src/logbook/        Contact types and ContactStore, the only code that writes contacts
+src/migrate/        Reading ccLogger's Paradox tables
 src/ui/             Main window and widgets
 tests/              Qt Test executables, one per component
 .githooks/          Personal data guard
