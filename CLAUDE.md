@@ -114,8 +114,12 @@ review finding does not need one just because it is a fix.
 - Branch off `develop`; PRs squash-merge into `develop`.
 - A release is a merge commit from `develop` to `main`. Never merge to `main`
   for any other reason without being asked.
-- Linux and Windows checks are required on both branches. macOS is required on
-  `main` only; when it is red, find out why before merging.
+- Linux and Windows checks are required on both branches.
+- macOS runs but is not required while GitHub is short of Mac runners. Do not
+  wait for it. When it is red, find out why: a job that never got a machine can
+  be ignored, a build or test failure cannot. Before a release, look for a
+  recent pass; without one, the release notes say macOS is untested. Make it
+  required on `main` again when the shortage ends.
 
 ## Code conventions
 
