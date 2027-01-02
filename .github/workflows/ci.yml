@@ -87,8 +87,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure --no-tests=error
 
-  # Required on main only: GitHub sometimes has no Mac runners. When this is
-  # red, find out why before merging.
+  # Not required for now: GitHub is short of Mac runners. When this is red, find
+  # out why; only a job that never got a machine can be ignored.
   build-macos:
     name: macOS (Apple Silicon)
     runs-on: macos-15
