@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QByteArrayView>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -17,6 +18,9 @@ struct ParadoxTable
     // and memos), QDate, double, bool or QByteArray (binary memos).
     QList<QVariantList> rows;
 };
+
+// The text encoding of ccLogger's files.
+QString fromWindows1252(QByteArrayView bytes);
 
 // Reads a .DB file, and the .MB file beside it when a memo is stored there.
 // Never writes to either. Anything damaged, encrypted or not understood is an

@@ -46,6 +46,10 @@ struct Contact
     std::optional<qint64> ownCallId; // empty when an imported record does not say
     Designator ownDesignator = Designator::Fixed;
     QString ownState;
+    QString ownLocation;
+    QString ownRig;
+    QString ownAntenna;
+    std::optional<double> ownPowerW;
 
     QString rstSent;
     QString rstRcvd;
@@ -66,12 +70,19 @@ struct Contact
     bool combo = false;
     bool officer = false;
     bool masters = false;
+    bool triPoint = false;
+    bool oldTimer = false;
+    bool relay = false;
+    bool netControl = false;
 
     QslReceived qslRcvd = QslReceived::NotReceived;
     QslSent qslSent = QslSent::NotSent;
     QDate qslRcvdDate;
     QDate qslSentDate;
     QString qslRoute;
+    QString qslMessage; // what the operator's own card says
+    QString qslInfo;    // how the other station wants cards, as they put it
+    QString awardNotes;
 
     bool operator==(const Contact &) const = default;
 };
@@ -92,6 +103,10 @@ struct Claim
     QString ruleSet;
     ClaimStatus status = ClaimStatus::Planned;
 };
+
+// Whether the club counts this as a 2-letter call: two letters or fewer after the
+// number. Expects a normalized call.
+bool isTwoLetterCall(const QString &call);
 
 // Trims and upper-cases, and moves a trailing /M or /P into the designator.
 void normalize(Contact &contact);

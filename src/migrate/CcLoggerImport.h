@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QDate>
+#include <QList>
+#include <QMap>
+#include <QSqlDatabase>
+#include <QString>
+#include <QStringList>
+
+#include <expected>
+
+struct ParadoxTable;
+
+struct CcLoggerImportOptions
+{
+    // The operator's own calls. A call in the log that is not listed here stops
+    // the import, because who made a contact decides whose awards it counts for.
+    QString personalCall;
+    QStringList formerCalls;
+    QStringList clubCalls;
+
+    // Claims on certificates the operator holds. Others are imported as planned.
+    struct Track
+    {
+        QString award, level, band, mode;
+        bool operator==(const Track &) const = default;
+    };
+    QList<Track> granted;
+
+    // When not empty, only these contacts are imported.
+    struct Pick
+    {
+        QString call;
+        QDate date;
+        bool operator==(const Pick &) const = default;
+    };
+    QList<Pick> only;
+};
+
+struct CcLoggerImportReport
+{
+    int read = 0;
+    int alreadyImported = 0;
+    int contactsAdded = 0; // more than one for a contact made under two calls
+    int claimsAdded = 0;
+    QMap<QString, int> reviewItems; // by issue
+};
+
+// Adds the contacts of a ccLogger log (its Contacts.DB) that were not imported before, or nothing
+// at all when anything goes wrong. Contacts already in the logbook are not
+// changed, so the operator's corrections are safe.
+[[nodiscard]] std::expected<CcLoggerImportReport, QString> importCcLogger(
+    const QSqlDatabase &db, const ParadoxTable &log, const CcLoggerImportOptions &options);

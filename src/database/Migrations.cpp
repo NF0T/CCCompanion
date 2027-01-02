@@ -215,10 +215,60 @@ CREATE TABLE station_note (
     }};
 }
 
+Migration v2()
+{
+    QStringList statements;
+    for (const char *column : {
+             // The operator's side of the contact. Copied into each record, so
+             // that changing a station setup never rewrites past contacts.
+             "own_location TEXT NOT NULL DEFAULT ''",
+             "own_rig TEXT NOT NULL DEFAULT ''",
+             "own_antenna TEXT NOT NULL DEFAULT ''",
+             "own_power_w REAL",
+             "qsl_message TEXT NOT NULL DEFAULT ''",
+             "qsl_info TEXT NOT NULL DEFAULT ''",
+             "award_notes TEXT NOT NULL DEFAULT ''",
+             "tri_point INTEGER NOT NULL DEFAULT 0 CHECK (tri_point IN (0, 1))",
+             "old_timer INTEGER NOT NULL DEFAULT 0 CHECK (old_timer IN (0, 1))",
+             "relay INTEGER NOT NULL DEFAULT 0 CHECK (relay IN (0, 1))",
+             "net_control INTEGER NOT NULL DEFAULT 0 CHECK (net_control IN (0, 1))",
+         }) {
+        statements << QStringLiteral("ALTER TABLE contact ADD COLUMN ") + QLatin1String(column);
+    }
+    statements << QStringList{
+        // What another program's log said, whole, including what has no place
+        // here yet. The row outlives its contact, so that importing again does
+        // not bring back a contact the operator deleted.
+        QStringLiteral(R"(
+CREATE TABLE import_record (
+    id          INTEGER PRIMARY KEY,
+    source      TEXT NOT NULL CHECK (source <> ''),
+    source_key  TEXT NOT NULL CHECK (source_key <> ''),
+    contact_id  INTEGER REFERENCES contact (id) ON DELETE SET NULL,
+    original    TEXT NOT NULL CHECK (json_valid(original)),
+    imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (source, source_key)
+) STRICT)"),
+        QStringLiteral("CREATE INDEX import_record_by_contact ON import_record (contact_id)"),
+
+        // What the operator should check after an import.
+        QStringLiteral(R"(
+CREATE TABLE review_item (
+    id          INTEGER PRIMARY KEY,
+    contact_id  INTEGER NOT NULL REFERENCES contact (id) ON DELETE CASCADE,
+    issue       TEXT NOT NULL CHECK (issue <> ''),
+    detail      TEXT NOT NULL DEFAULT '',
+    resolved_at TEXT
+) STRICT)"),
+        QStringLiteral("CREATE INDEX review_item_by_contact ON review_item (contact_id)"),
+    };
+    return {2, statements};
+}
+
 } // namespace
 
 const QList<Migration> &schemaMigrations()
 {
-    static const QList<Migration> migrations{v1()};
+    static const QList<Migration> migrations{v1(), v2()};
     return migrations;
 }

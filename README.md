@@ -4,8 +4,9 @@ An open-source logger and award companion for the
 [3905 Century Club](https://3905ccn.org) nets, written in C++23 with Qt 6 for
 Linux, Windows and macOS.
 
-**Status: early development.** The application opens an empty window. There
-are no releases yet.
+**Status: early development.** The application opens an empty window; a
+command-line program, `cccompanion-import`, imports contacts and award claims
+from ccLogger. There are no releases yet.
 
 ## Planned for version 1
 

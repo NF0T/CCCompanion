@@ -23,6 +23,20 @@ void normalize(Contact &contact)
     }
 }
 
+bool isTwoLetterCall(const QString &call)
+{
+    // A portable prefix or suffix is short too, so judge the longest part.
+    QString base;
+    for (const QString &part : call.split(QLatin1Char('/'))) {
+        if (part.size() > base.size())
+            base = part;
+    }
+    qsizetype letters = 0;
+    while (letters < base.size() && base.at(base.size() - 1 - letters).isLetter())
+        ++letters;
+    return letters > 0 && letters <= 2 && letters < base.size();
+}
+
 QString callKey(const Contact &contact)
 {
     QString key = contact.call;
