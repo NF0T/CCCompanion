@@ -79,6 +79,36 @@ constrain either app.
 
 **Credentials** go in the system keychain, never in plain settings.
 
+## When to add a test
+
+Before committing a test, ask: **"What would the operator lose if this
+broke?"** Commit it only if the answer is one of these:
+
+- The app crashes, or contacts cannot be logged.
+- Contacts, claims or card images are lost, corrupted or imported wrongly,
+  including damage that shows only later.
+- An award application is wrong: a claim that breaks the club's rules, or a
+  valid one refused.
+- Personal data or credentials leak.
+
+Everything else gets no committed test: layout, wording, refactors, leftovers
+nobody would notice, and edge cases an operator would barely see. A bug fix or
+review finding does not need one just because it is a fix.
+
+- **Throwaway checks are welcome.** Write whatever proves the change, run it
+  locally, say in the PR what was checked, and do not commit it.
+- **Extend an existing test first.** One case per risk, not one per branch or
+  finding. Add a test program only for a new component that meets the bar.
+- **Keep test code smaller than application code.** If `tests/` is catching up
+  with `src/`, trim it before adding more.
+- **nf0t-core's tests stay in nf0t-core.** Its own CI runs them, so they are off
+  here. To build them locally: `-DNF0T_CORE_BUILD_TESTS=ON`.
+- **When a committed test guards a rule,** break the rule on purpose once and
+  see the test fail.
+- **Never weaken or delete a test just to get a PR through.**
+- **Reviewers use the same bar:** do not ask for a test below it, and ask for
+  the removal of any that are.
+
 ## Workflow
 
 - Branch off `develop`; PRs squash-merge into `develop`.
