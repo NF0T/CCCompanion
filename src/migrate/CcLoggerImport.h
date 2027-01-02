@@ -54,3 +54,17 @@ struct CcLoggerImportReport
 // changed, so the operator's corrections are safe.
 [[nodiscard]] std::expected<CcLoggerImportReport, QString> importCcLogger(
     const QSqlDatabase &db, const ParadoxTable &log, const CcLoggerImportOptions &options);
+
+struct CcLoggerCardsReport
+{
+    int added = 0;
+    int alreadyImported = 0;
+    int missing = 0; // linked in ccLogger, but there is no such file; listed for review
+};
+
+// Adds the card images in the ccLogger folder to contacts imported from that log,
+// now or earlier, or none of them when anything goes wrong. A contact that
+// already has an image for that side keeps it. Only options.only is used.
+[[nodiscard]] std::expected<CcLoggerCardsReport, QString> importCcLoggerCards(
+    const QSqlDatabase &db, const ParadoxTable &log, const QString &ccLoggerFolder,
+    const CcLoggerImportOptions &options);

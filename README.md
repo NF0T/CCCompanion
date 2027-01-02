@@ -5,8 +5,8 @@ An open-source logger and award companion for the
 Linux, Windows and macOS.
 
 **Status: early development.** The application opens an empty window; a
-command-line program, `cccompanion-import`, imports contacts and award claims
-from ccLogger. There are no releases yet.
+command-line program, `cccompanion-import`, imports contacts, award claims
+and QSL card images from ccLogger. There are no releases yet.
 
 ## Planned for version 1
 

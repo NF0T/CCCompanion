@@ -104,5 +104,17 @@ int main(int argc, char *argv[])
         out << "No claim added for the certificate " << track.award << ':' << track.level << ':'
             << track.band << ':' << track.mode << '\n';
     }
+    out.flush();
+
+    const auto cards = importCcLoggerCards(database.connection(), *log, source.path(), options);
+    if (!cards) {
+        return fail(QStringLiteral("The contacts are in the logbook, but no card images were imported. %1\n"
+                                   "Run the import again to add them.")
+                        .arg(cards.error()));
+    }
+    out << "Card images added:   " << cards->added << '\n'
+        << "Images already there:" << ' ' << cards->alreadyImported << '\n';
+    if (cards->missing > 0)
+        out << "Image files missing: " << cards->missing << " (listed for review)\n";
     return 0;
 }

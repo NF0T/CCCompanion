@@ -9,9 +9,9 @@ Century Club nets, written in C++23 with Qt 6. It replaces ccLogger. It is a
 separate application from [NF0T Logger](https://github.com/NF0T/NF0T-Logger),
 with a different purpose; the two exchange contacts only through ADIF.
 
-Status: the logbook database and the import of ccLogger contacts and claims
-exist; the import has only a command line so far, card images are not imported
-yet, and the window is still empty. Update this file as modules land.
+Status: the logbook database and the import of a ccLogger log (contacts, claims
+and card images) exist; the import has only a command line so far, and the
+window is still empty. Update this file as modules land.
 
 ## Personal data stays out of the repo
 
@@ -69,12 +69,14 @@ share their history, a club has its own, and special event calls have none.
 The database enforces this, and the no-reuse rule within each `reuse_group` of
 awards (all Points levels are one group, Certificate Hunter another).
 
-**Data folder:** `logbook.db` and its backups (later also the card images) are
-together in `AppLocalDataLocation`. On Windows that is the Local folder, not
+**Data folder:** `logbook.db`, its backups and the card images (`cards/`) are
+together in `AppLocalDataLocation`. The logbook stores image paths relative to
+that folder, so it can be moved. On Windows that is the Local folder, not
 Roaming, which some networks copy at every sign-in.
 
 **The ccLogger import** adds contacts it has not imported before and never
-changes one that is already in the logbook. It imports everything or nothing.
+changes one that is already in the logbook. It imports everything or nothing;
+card images are a second step, which also works for contacts imported earlier.
 What it cannot interpret is kept in `import_record.original` and listed in
 `review_item`; it never guesses. Try it on a scratch folder, outside the repo:
 `cccompanion-import <ccLogger folder> --into <scratch folder> --call <your call>`.
