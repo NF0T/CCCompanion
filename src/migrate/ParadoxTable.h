@@ -18,7 +18,7 @@ struct ParadoxTable
     QList<QVariantList> rows;
 };
 
-// Reads a .DB file, and the .MB file beside it when the table has long memos.
+// Reads a .DB file, and the .MB file beside it when a memo is stored there.
 // Never writes to either. Anything damaged, encrypted or not understood is an
 // error: a partly read log must not pass for a whole one.
 [[nodiscard]] std::expected<ParadoxTable, QString> readParadoxTable(const QString &path);

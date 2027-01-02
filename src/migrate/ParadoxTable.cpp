@@ -12,6 +12,8 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
+#include <optional>
 
 // Paradox has no published specification. The layout here was worked out from
 // ccLogger's own files, and covers the versions and field types found in them.
@@ -95,6 +97,8 @@ std::expected<QByteArray, QString> readMemoFile(const QString &tablePath)
 {
     const QFileInfo table(tablePath);
     const QString wanted = table.completeBaseName() + QStringLiteral(".MB");
+    if (table.dir().exists(wanted))
+        return readFile(table.dir().filePath(wanted));
     for (const QString &name : table.dir().entryList(QDir::Files)) {
         if (name.compare(wanted, Qt::CaseInsensitive) == 0)
             return readFile(table.dir().filePath(name));
@@ -102,8 +106,31 @@ std::expected<QByteArray, QString> readMemoFile(const QString &tablePath)
     return Error(QStringLiteral("The memo file %1 is missing.").arg(wanted));
 }
 
+// The .MB file, read when the first memo needs it: short memos are complete in
+// the table, so a table can have memo fields and no .MB file.
+class MemoFile
+{
+public:
+    explicit MemoFile(const QString &tablePath) : m_tablePath(tablePath) {}
+
+    std::expected<QByteArrayView, QString> data()
+    {
+        if (!m_data) {
+            auto data = readMemoFile(m_tablePath);
+            if (!data)
+                return Error(data.error());
+            m_data = *std::move(data);
+        }
+        return QByteArrayView(*m_data);
+    }
+
+private:
+    QString m_tablePath;
+    std::optional<QByteArray> m_data;
+};
+
 // A memo field holds the start of the text, then where the whole of it is.
-std::expected<QByteArray, QString> memo(QByteArrayView raw, QByteArrayView memoFile)
+std::expected<QByteArray, QString> memo(QByteArrayView raw, MemoFile &memoFile)
 {
     constexpr int kPointerSize = 10;
     const qsizetype leadSize = raw.size() - kPointerSize;
@@ -114,21 +141,36 @@ std::expected<QByteArray, QString> memo(QByteArrayView raw, QByteArrayView memoF
     if (length <= leadSize)
         return raw.first(length).toByteArray();
 
-    Bytes file(memoFile);
+    const auto data = memoFile.data();
+    if (!data)
+        return Error(data.error());
+    Bytes file(*data);
+    constexpr qint64 kUnit = 4096;
     const qint64 block = location & 0xFFFFFF00;
     qint64 start = 0;
+    qint64 end = 0;
     quint32 storedLength = 0;
     quint16 storedCounter = 0;
     switch (file.le<quint8>(block)) {
     case 2: // one memo on its own
         start = block + 9;
+        end = block + kUnit * file.le<quint16>(block + 1);
         storedLength = file.le<quint32>(block + 3);
         storedCounter = file.le<quint16>(block + 7);
         break;
     case 3: { // several small memos, in units of 16 bytes
-        const qint64 entry = block + 12 + 5 * (location & 0xFF);
-        start = block + 16 * file.le<quint8>(entry);
-        storedLength = 16 * (file.le<quint8>(entry + 1) - 1) + file.le<quint8>(entry + 4);
+        constexpr int kEntries = 64;
+        const int index = location & 0xFF;
+        const qint64 entry = block + 12 + 5 * index;
+        const int offset = file.le<quint8>(entry);
+        const int units = file.le<quint8>(entry + 1);
+        const int lastUnit = file.le<quint8>(entry + 4);
+        // The text comes after the list of entries.
+        if (index >= kEntries || 16 * offset < 12 + 5 * kEntries || units < 1 || lastUnit > 16)
+            return damaged(QStringLiteral("a memo is not where the table says"));
+        start = block + 16 * offset;
+        end = block + kUnit;
+        storedLength = 16 * (units - 1) + lastUnit;
         storedCounter = file.le<quint16>(entry + 2);
         break;
     }
@@ -136,7 +178,7 @@ std::expected<QByteArray, QString> memo(QByteArrayView raw, QByteArrayView memoF
         return damaged(QStringLiteral("a memo is not where the table says"));
     }
     const QByteArrayView text = file.slice(start, length);
-    if (!file.ok() || storedLength != length || storedCounter != counter
+    if (!file.ok() || start + length > end || storedLength != length || storedCounter != counter
         || !text.startsWith(raw.first(leadSize))) {
         return damaged(QStringLiteral("a memo does not match the table"));
     }
@@ -145,13 +187,15 @@ std::expected<QByteArray, QString> memo(QByteArrayView raw, QByteArrayView memoF
 
 // Numbers are stored so that they sort as plain bytes: big-endian, with the
 // sign bit flipped, and for negative doubles every other bit as well.
-std::expected<QVariant, QString> value(const Field &field, QByteArrayView raw, QByteArrayView memoFile)
+std::expected<QVariant, QString> value(const Field &field, QByteArrayView raw, MemoFile &memoFile)
 {
     if (raw.count('\0') == raw.size())
         return QVariant();
     switch (field.type) {
     case Alpha: {
         const qsizetype end = raw.indexOf('\0');
+        if (end == 0) // cleared, with old text left behind it
+            return QVariant();
         return fromWindows1252(end < 0 ? raw : raw.first(end));
     }
     case Date: {
@@ -165,10 +209,17 @@ std::expected<QVariant, QString> value(const Field &field, QByteArrayView raw, Q
     case Number: {
         const auto bits = qFromBigEndian<quint64>(raw.data());
         constexpr quint64 kSign = 1ULL << 63;
-        return std::bit_cast<double>(bits & kSign ? bits ^ kSign : ~bits);
+        const auto number = std::bit_cast<double>(bits & kSign ? bits ^ kSign : ~bits);
+        if (!std::isfinite(number))
+            return damaged(QStringLiteral("%1 holds an impossible number").arg(field.name));
+        return number;
     }
-    case Logical:
-        return (raw.front() & 1) != 0;
+    case Logical: {
+        const auto byte = quint8(raw.front());
+        if (byte != 0x80 && byte != 0x81)
+            return damaged(QStringLiteral("%1 is neither yes nor no").arg(field.name));
+        return byte == 0x81;
+    }
     case Memo:
         return memo(raw, memoFile).transform([](const QByteArray &m) {
             return QVariant(fromWindows1252(m));
@@ -196,6 +247,7 @@ std::expected<QList<Field>, QString> readFields(Bytes &file, int version, int re
     // After the types: a pointer, one pointer per field, and the table's name.
     qint64 name = kFieldInfo + 2 * count + 4 + 4 * count + (version >= 12 ? 261 : 79);
     QList<Field> fields;
+    QSet<QString> names;
     int total = 0;
     for (int i = 0; i < count; ++i) {
         const auto type = file.le<quint8>(kFieldInfo + 2 * i);
@@ -214,6 +266,9 @@ std::expected<QList<Field>, QString> readFields(Bytes &file, int version, int re
         }
         if (!sizeFits(type, size))
             return damaged(QStringLiteral("field %1 has the wrong size").arg(fields.last().name));
+        if (text.isEmpty() || names.contains(fields.last().name.toUpper()))
+            return damaged(QStringLiteral("a field name is blank or repeated"));
+        names.insert(fields.last().name.toUpper());
         total += size;
     }
     if (fields.isEmpty() || total != recordSize)
@@ -250,39 +305,35 @@ std::expected<ParadoxTable, QString> readParadoxTable(const QString &path)
     if (codePage != 1252)
         return Error(QStringLiteral("%1 uses code page %2, not 1252.").arg(path).arg(codePage));
 
-    const auto fields = readFields(file, version, recordSize);
+    Bytes header(file.slice(0, headerSize));
+    const auto fields = readFields(header, version, recordSize);
     if (!fields)
         return Error(fields.error());
 
     ParadoxTable table;
-    bool hasMemos = false;
-    for (const Field &field : *fields) {
+    for (const Field &field : *fields)
         table.fields.append(field.name);
-        hasMemos = hasMemos || field.type == Memo || field.type == Blob;
-    }
-    QByteArray memoFile;
-    if (hasMemos && recordCount > 0) {
-        auto memos = readMemoFile(path);
-        if (!memos)
-            return Error(memos.error());
-        memoFile = *std::move(memos);
-    }
 
+    MemoFile memoFile(path);
     constexpr int kBlockHeader = 6;
     QSet<int> seen;
-    for (int block = recordCount > 0 ? firstBlock : 0; block != 0;) {
+    for (int block = firstBlock; block != 0;) {
         if (seen.contains(block))
             return damaged(QStringLiteral("its blocks form a loop"));
         seen.insert(block);
         const qint64 start = headerSize + qint64(block - 1) * blockSize;
-        const int next = file.le<quint16>(start);
+        Bytes content(file.slice(start, blockSize));
+        const int next = content.le<quint16>(0);
         // Where the last record starts; negative when the block is empty.
-        const int lastRecord = file.le<qint16>(start + 4);
+        const int lastRecord = content.le<qint16>(4);
+        if (lastRecord >= 0 && lastRecord % recordSize != 0)
+            return damaged(QStringLiteral("a block does not hold whole records"));
         for (int at = 0; at <= lastRecord; at += recordSize) {
-            const QByteArrayView record = file.slice(start + kBlockHeader + at, recordSize);
-            if (!file.ok())
+            const QByteArrayView record = content.slice(kBlockHeader + at, recordSize);
+            if (!content.ok())
                 break;
             QVariantList row;
+            row.reserve(fields->size());
             qsizetype offset = 0;
             for (const Field &field : *fields) {
                 auto v = value(field, record.sliced(offset, field.size), memoFile);
@@ -293,7 +344,7 @@ std::expected<ParadoxTable, QString> readParadoxTable(const QString &path)
             }
             table.rows.append(std::move(row));
         }
-        if (!file.ok())
+        if (!file.ok() || !content.ok())
             return damaged(QStringLiteral("it is cut short"));
         block = next;
     }

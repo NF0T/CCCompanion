@@ -66,7 +66,7 @@ QByteArray table()
     put(b, second, le(0, 2) + le(2, 2) + le(0, 2)
             // 0001-01-01, -1.5, false
             + record("Zo\xEB\x80", "80000001", "4007ffffffffffff", "80",
-                     memoField(kSmall, 0x1001), memoField(kLarge, 0x2000)));
+                     memoField(kSmall, 0x1001), memoField(kLarge, 0x20FF)));
     return b;
 }
 
