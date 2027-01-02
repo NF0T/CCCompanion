@@ -26,7 +26,7 @@ private:
         ParadoxTable t;
         t.fields = QStringLiteral("Callsign Mobile State Date Time Frequency Band Mode OpState Mycall "
                                   "Operator MyAltCall QSL_Rec QSL_Sent AltQSLSent PointAward "
-                                  "PointAwardCat AwdCertHunt AwdCertHuntEnd AwdWAS Address")
+                                  "PointAwardCat AwdCertHunt AwdCertHuntEnd AwdWAS Address QSLFrontImage QSLBackImage")
                        .split(u' ');
         for (const QVariantMap &record : records) {
             QVariantMap all{{"Callsign", "Q1ABC"}, {"State", "IA"}, {"Date", QDate(2026, 3, 4)},
@@ -129,6 +129,42 @@ private slots:
         QCOMPARE(r->contactsAdded, 1);
         QCOMPARE(rows(QStringLiteral("SELECT call || name FROM contact ORDER BY call")),
                  QStringLiteral("Q1ABCCorrected Q3ABC"));
+    }
+
+    void importsCardImages()
+    {
+        const auto write = [&](const QString &path, const QByteArray &bytes) {
+            QFile file(m_dir->filePath(path));
+            return QFileInfo(file).dir().mkpath(QStringLiteral(".")) && file.open(QIODevice::WriteOnly)
+                && file.write(bytes) == bytes.size();
+        };
+        const auto read = [&](const QString &path) {
+            QFile file(m_dir->filePath(path));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(write(QStringLiteral("old/QSLCards/FRONT.JPG"), "front"));
+        QVERIFY(write(QStringLiteral("old/QSLCards/back.jpg"), "back"));
+        QVERIFY(write(QStringLiteral("cards/back.jpg"), "another card"));
+        const ParadoxTable t = log({
+            {{"MyAltCall", "Q0CLB"}, {"QSLFrontImage", "front.jpg"}, {"QSLBackImage", "back.jpg"}},
+            {{"Callsign", "Q2ABC"}, {"QSLFrontImage", "gone.jpg"}},
+        });
+        QVERIFY(importCcLogger(m_db->connection(), t, m_options));
+        for (const int added : {2, 0}) {
+            const auto r = importCcLoggerCards(m_db->connection(), t, m_dir->filePath(QStringLiteral("old")),
+                                               m_options);
+            QVERIFY2(r, qPrintable(r ? QString() : r.error()));
+            QCOMPARE(r->added, added);
+            QCOMPARE(r->missing, 1);
+        }
+        QCOMPARE(rows(QStringLiteral("SELECT c.call || o.call || side FROM qsl_image JOIN contact c ON "
+                                     "c.id = contact_id JOIN own_call o ON o.id = own_call_id ORDER BY side")),
+                 QStringLiteral("Q1ABCQ0AAAback Q1ABCQ0AAAfront"));
+        QCOMPARE(read(rows(QStringLiteral("SELECT path FROM qsl_image WHERE side = 'front'"))), "front");
+        QCOMPARE(read(rows(QStringLiteral("SELECT path FROM qsl_image WHERE side = 'back'"))), "back");
+        QCOMPARE(read(QStringLiteral("cards/back.jpg")), "another card");
+        QCOMPARE(rows(QStringLiteral("SELECT issue || detail FROM review_item")),
+                 QStringLiteral("card_image_missinggone.jpg"));
     }
 
     void importsAllOrNothing()

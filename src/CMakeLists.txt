@@ -4,6 +4,8 @@ add_library(cccompanion-lib STATIC
     database/Database.h
     database/Migrations.cpp
     database/SqlHelpers.h
+    logbook/CardImages.cpp
+    logbook/CardImages.h
     logbook/Contact.cpp
     logbook/Contact.h
     logbook/ContactStore.cpp

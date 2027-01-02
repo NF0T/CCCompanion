@@ -3,9 +3,12 @@
 #include "migrate/CcLoggerImport.h"
 
 #include "database/SqlHelpers.h"
+#include "logbook/CardImages.h"
 #include "logbook/ContactStore.h"
 #include "migrate/ParadoxTable.h"
 
+#include <QDir>
+#include <QFile>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -423,6 +426,25 @@ bool sameExchange(const Contact &a, const Contact &b)
         && a.time.secsTo(b.time) <= kExchangeSeconds;
 }
 
+QHash<QString, int> columnsOf(const ParadoxTable &log)
+{
+    QHash<QString, int> columns;
+    for (qsizetype i = 0; i < log.fields.size(); ++i)
+        columns.insert(log.fields.at(i), int(i));
+    return columns;
+}
+
+void normalizePicks(CcLoggerImportOptions &options)
+{
+    for (auto &pick : options.only)
+        pick.call = pick.call.trimmed().toUpper();
+}
+
+CcLoggerImportOptions::Pick pickOf(const Row &row)
+{
+    return {row.upper("Callsign"), row.value("Date").toDate()};
+}
+
 // Saves the entries of one exchange.
 std::expected<void, QString> save(const QSqlDatabase &db, ContactStore &store,
                                   const QList<Entry> &entries, CcLoggerImportReport &report)
@@ -501,14 +523,11 @@ std::expected<CcLoggerImportReport, QString> importCcLogger(const QSqlDatabase &
             && track.award != QLatin1String("alphabet") && track.award != QLatin1String("ben_franklin"))
             return Error(QStringLiteral("There is no award called %1.").arg(track.award));
     }
-    for (auto &pick : options.only)
-        pick.call = pick.call.trimmed().toUpper();
+    normalizePicks(options);
     if (options.personalCall.trimmed().isEmpty())
         return Error(QStringLiteral("Your own call is needed."));
 
-    QHash<QString, int> columns;
-    for (qsizetype i = 0; i < log.fields.size(); ++i)
-        columns.insert(log.fields.at(i), int(i));
+    const QHash<QString, int> columns = columnsOf(log);
     for (const char *needed : {"Callsign", "Mobile", "State", "Date", "Time", "Frequency", "Band", "Mode",
                                "OpState", "Mycall", "Operator", "MyAltCall", "QSL_Rec", "QSL_Sent",
                                "PointAward", "PointAwardCat"}) {
@@ -538,7 +557,7 @@ std::expected<CcLoggerImportReport, QString> importCcLogger(const QSqlDatabase &
     for (const QVariantList &values : log.rows) {
         const Row row(columns, values);
         if (!options.only.isEmpty()) {
-            const CcLoggerImportOptions::Pick pick{row.upper("Callsign"), row.value("Date").toDate()};
+            const auto pick = pickOf(row);
             if (!options.only.contains(pick))
                 continue;
             missing.removeAll(pick);
@@ -583,5 +602,100 @@ std::expected<CcLoggerImportReport, QString> importCcLogger(const QSqlDatabase &
 
     if (auto r = transaction.commit(); !r)
         return Error(r.error());
+    return report;
+}
+
+std::expected<CcLoggerCardsReport, QString> importCcLoggerCards(const QSqlDatabase &db,
+                                                                const ParadoxTable &log,
+                                                                const QString &ccLoggerFolder,
+                                                                const CcLoggerImportOptions &requested)
+{
+    CcLoggerImportOptions options = requested;
+    normalizePicks(options);
+
+    // ccLogger ran on Windows, which ignores case in file names.
+    QHash<QString, QString> files;
+    for (const QFileInfo &entry : QDir(ccLoggerFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (entry.fileName().compare(QLatin1String("QSLcards"), Qt::CaseInsensitive) != 0)
+            continue;
+        for (const QFileInfo &file : QDir(entry.filePath()).entryInfoList(QDir::Files))
+            files.insert(file.fileName().toLower(), file.filePath());
+    }
+
+    QHash<QString, qint64> contacts;
+    auto imported = Sql::run(db,
+                             QStringLiteral("SELECT source_key, contact_id FROM import_record "
+                                            "WHERE source = ? AND contact_id IS NOT NULL"),
+                             {kSource});
+    if (!imported)
+        return Error(imported.error());
+    while (imported->next())
+        contacts.insert(imported->value(0).toString(), imported->value(1).toLongLong());
+    QSet<std::pair<qint64, QString>> present;
+    auto images = Sql::run(db, QStringLiteral("SELECT contact_id, side FROM qsl_image"));
+    if (!images)
+        return Error(images.error());
+    while (images->next())
+        present.insert({images->value(0).toLongLong(), images->value(1).toString()});
+    // An open query would keep the transaction below from finishing.
+    imported->finish();
+    images->finish();
+
+    QStringList written;
+    const auto add = [&]() -> std::expected<CcLoggerCardsReport, QString> {
+        Sql::Transaction transaction(db);
+        if (auto r = transaction.begin(); !r)
+            return Error(r.error());
+        CcLoggerCardsReport report;
+        const QHash<QString, int> columns = columnsOf(log);
+        for (const QVariantList &values : log.rows) {
+            const Row row(columns, values);
+            const auto contact = contacts.constFind(sourceKey(row));
+            if (contact == contacts.cend()
+                || (!options.only.isEmpty() && !options.only.contains(pickOf(row))))
+                continue;
+            for (const auto &[field, side, name] :
+                 {std::tuple{"QSLFrontImage", CardSide::Front, QStringLiteral("front")},
+                  std::tuple{"QSLBackImage", CardSide::Back, QStringLiteral("back")}}) {
+                const QString link = row.text(field);
+                if (link.isEmpty())
+                    continue;
+                if (present.contains({*contact, name})) {
+                    ++report.alreadyImported;
+                    continue;
+                }
+                const QString file = files.value(
+                    link.section(QRegularExpression(QStringLiteral(R"([\\/])")), -1).toLower());
+                if (file.isEmpty()) {
+                    ++report.missing;
+                    if (auto r = Sql::run(db,
+                                          QStringLiteral("INSERT INTO review_item (contact_id, issue, detail) "
+                                                         "SELECT n.id, n.issue, n.detail FROM (SELECT ? AS id, "
+                                                         "'card_image_missing' AS issue, ? AS detail) n "
+                                                         "WHERE NOT EXISTS (SELECT 1 FROM review_item r WHERE "
+                                                         "r.contact_id = n.id AND r.issue = n.issue AND "
+                                                         "r.detail = n.detail)"),
+                                          {*contact, link});
+                        !r)
+                        return Error(r.error());
+                    continue;
+                }
+                const auto copied = addCardImage(db, *contact, side, file);
+                if (!copied)
+                    return Error(copied.error());
+                if (!copied->isEmpty())
+                    written.append(*copied);
+                ++report.added;
+            }
+        }
+        if (auto r = transaction.commit(); !r)
+            return Error(r.error());
+        return report;
+    };
+    auto report = add();
+    if (!report) {
+        for (const QString &file : std::as_const(written))
+            QFile::remove(file);
+    }
     return report;
 }
