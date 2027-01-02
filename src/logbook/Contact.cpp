@@ -2,6 +2,8 @@
 
 #include "logbook/Contact.h"
 
+#include "core/Callsign.h"
+
 void normalize(Contact &contact)
 {
     contact.call = contact.call.trimmed().toUpper();
@@ -21,6 +23,15 @@ void normalize(Contact &contact)
             break;
         }
     }
+}
+
+bool isTwoLetterCall(const QString &call)
+{
+    const QString base = Callsign(call).base(); // empty when it is not a call
+    qsizetype letters = 0;
+    while (letters < base.size() && base.at(base.size() - 1 - letters).isLetter())
+        ++letters;
+    return letters == 1 || letters == 2;
 }
 
 QString callKey(const Contact &contact)

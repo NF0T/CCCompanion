@@ -106,6 +106,13 @@ private slots:
         c.qslRcvdDate = QDate(2026, 4, 5);
         c.qslSentDate = QDate(2026, 4, 6);
         c.qslRoute = QStringLiteral("Direct");
+        c.ownLocation = QStringLiteral("Own location");
+        c.ownRig = QStringLiteral("Rig");
+        c.ownAntenna = QStringLiteral("Antenna");
+        c.ownPowerW = 50.0;
+        c.qslMessage = QStringLiteral("Message");
+        c.qslInfo = QStringLiteral("Info");
+        c.awardNotes = QStringLiteral("Notes");
         c.id = add(c);
         QVERIFY(c.id > 0);
         QCOMPARE(m_store->contact(c.id).value_or(Contact{}), c);
@@ -113,7 +120,8 @@ private slots:
         // One flag at a time, so that swapped columns cannot cancel out.
         for (bool Contact::*flag : {&Contact::stateCapital, &Contact::yl, &Contact::twoLetter,
                                     &Contact::dx, &Contact::combo, &Contact::officer,
-                                    &Contact::masters}) {
+                                    &Contact::masters, &Contact::triPoint, &Contact::oldTimer,
+                                    &Contact::relay, &Contact::netControl}) {
             c.*flag = true;
             QVERIFY(m_store->updateContact(c));
             QCOMPARE(m_store->contact(c.id).value_or(Contact{}), c);

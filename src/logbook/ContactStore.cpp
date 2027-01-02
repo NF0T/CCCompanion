@@ -24,7 +24,11 @@ const QStringList kColumns{
     QStringLiteral("two_letter"),    QStringLiteral("dx"),             QStringLiteral("combo"),
     QStringLiteral("officer"),       QStringLiteral("masters"),        QStringLiteral("qsl_rcvd"),
     QStringLiteral("qsl_sent"),      QStringLiteral("qsl_rcvd_date"),  QStringLiteral("qsl_sent_date"),
-    QStringLiteral("qsl_route"),     QStringLiteral("call_key"),
+    QStringLiteral("qsl_route"),     QStringLiteral("call_key"),       QStringLiteral("own_location"),
+    QStringLiteral("own_rig"),       QStringLiteral("own_antenna"),    QStringLiteral("own_power_w"),
+    QStringLiteral("qsl_message"),   QStringLiteral("qsl_info"),       QStringLiteral("award_notes"),
+    QStringLiteral("tri_point"),     QStringLiteral("old_timer"),      QStringLiteral("relay"),
+    QStringLiteral("net_control"),
 };
 
 // A null QString binds as SQL NULL, which the NOT NULL text columns refuse.
@@ -129,7 +133,11 @@ QVariantList values(const Contact &c)
         int(c.twoLetter), int(c.dx), int(c.combo),
         int(c.officer), int(c.masters), code(c.qslRcvd),
         code(c.qslSent), date(c.qslRcvdDate), date(c.qslSentDate),
-        text(c.qslRoute), callKey(c),
+        text(c.qslRoute), callKey(c), text(c.ownLocation),
+        text(c.ownRig), text(c.ownAntenna), optional(c.ownPowerW),
+        text(c.qslMessage), text(c.qslInfo), text(c.awardNotes),
+        int(c.triPoint), int(c.oldTimer), int(c.relay),
+        int(c.netControl),
     };
 }
 
@@ -174,6 +182,18 @@ Contact toContact(const QSqlQuery &q)
     c.qslRcvdDate = toDate(v("qsl_rcvd_date"));
     c.qslSentDate = toDate(v("qsl_sent_date"));
     c.qslRoute = v("qsl_route").toString();
+    c.ownLocation = v("own_location").toString();
+    c.ownRig = v("own_rig").toString();
+    c.ownAntenna = v("own_antenna").toString();
+    if (!v("own_power_w").isNull())
+        c.ownPowerW = v("own_power_w").toDouble();
+    c.qslMessage = v("qsl_message").toString();
+    c.qslInfo = v("qsl_info").toString();
+    c.awardNotes = v("award_notes").toString();
+    c.triPoint = v("tri_point").toBool();
+    c.oldTimer = v("old_timer").toBool();
+    c.relay = v("relay").toBool();
+    c.netControl = v("net_control").toBool();
     return c;
 }
 

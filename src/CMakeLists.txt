@@ -8,6 +8,8 @@ add_library(cccompanion-lib STATIC
     logbook/Contact.h
     logbook/ContactStore.cpp
     logbook/ContactStore.h
+    migrate/CcLoggerImport.cpp
+    migrate/CcLoggerImport.h
     migrate/ParadoxTable.cpp
     migrate/ParadoxTable.h
     ui/MainWindow.cpp
@@ -20,4 +22,7 @@ qt_add_executable(CCCompanion WIN32 app/main.cpp)
 target_compile_definitions(CCCompanion PRIVATE APP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(CCCompanion PRIVATE cccompanion-lib)
 
-install(TARGETS CCCompanion BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+qt_add_executable(cccompanion-import app/import_main.cpp)
+target_link_libraries(cccompanion-import PRIVATE cccompanion-lib)
+
+install(TARGETS CCCompanion cccompanion-import BUNDLE DESTINATION . RUNTIME DESTINATION bin)

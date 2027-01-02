@@ -9,8 +9,9 @@ Century Club nets, written in C++23 with Qt 6. It replaces ccLogger. It is a
 separate application from [NF0T Logger](https://github.com/NF0T/NF0T-Logger),
 with a different purpose; the two exchange contacts only through ADIF.
 
-Status: the logbook database and the ccLogger table reader exist; the window is
-still empty. Update this file as modules land.
+Status: the logbook database and the import of ccLogger contacts and claims
+exist; the import has only a command line so far, card images are not imported
+yet, and the window is still empty. Update this file as modules land.
 
 ## Personal data stays out of the repo
 
@@ -42,16 +43,16 @@ builds use MSYS2 UCRT64; macOS builds use Homebrew Qt.
 
 ```
 libs/nf0t-core/     Git submodule: shared ADIF, callsign, grid, band plan and lookup code
-src/app/            main()
+src/app/            main() of the app and of cccompanion-import
 src/database/       Logbook file, migrations, SQL helpers
 src/logbook/        Contact types and ContactStore, the only code that writes contacts
-src/migrate/        Reading ccLogger's Paradox tables
+src/migrate/        Reading ccLogger's Paradox tables and importing its log
 src/ui/             Main window and widgets
 tests/              Qt Test executables, one per component
 .githooks/          Personal data guard
 ```
 
-Everything except `main()` is in the `cccompanion-lib` target, which the tests
+Everything except `src/app/` is in the `cccompanion-lib` target, which the tests
 link.
 
 ## Architecture rules
@@ -67,6 +68,16 @@ state line. They are linked in a `contact_group`. Award claims belong to an
 share their history, a club has its own, and special event calls have none.
 The database enforces this, and the no-reuse rule within each `reuse_group` of
 awards (all Points levels are one group, Certificate Hunter another).
+
+**Data folder:** `logbook.db` and its backups (later also the card images) are
+together in `AppLocalDataLocation`. On Windows that is the Local folder, not
+Roaming, which some networks copy at every sign-in.
+
+**The ccLogger import** adds contacts it has not imported before and never
+changes one that is already in the logbook. It imports everything or nothing.
+What it cannot interpret is kept in `import_record.original` and listed in
+`review_item`; it never guesses. Try it on a scratch folder, outside the repo:
+`cccompanion-import <ccLogger folder> --into <scratch folder> --call <your call>`.
 
 **Schema changes** are always a new migration. Never alter an existing one.
 

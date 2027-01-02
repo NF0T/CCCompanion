@@ -16,7 +16,8 @@ int main(int argc, char *argv[])
     QApplication::setApplicationDisplayName(QStringLiteral("CC Companion"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
 
-    const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    // Local, not Roaming: some Windows networks copy the latter at every sign-in.
+    const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const QDir dataDir(dataPath);
     const QString logbook = dataDir.filePath(QStringLiteral("logbook.db"));
     Database database;

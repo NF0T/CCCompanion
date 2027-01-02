@@ -2,7 +2,6 @@
 
 #include "migrate/ParadoxTable.h"
 
-#include <QByteArrayView>
 #include <QDate>
 #include <QDir>
 #include <QFile>
@@ -66,44 +65,23 @@ private:
     bool m_ok = true;
 };
 
-// Qt converts Windows-1252 only when built with ICU, which not every platform has.
-QString fromWindows1252(QByteArrayView bytes)
-{
-    static constexpr std::array<char16_t, 32> high{
-        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
-        0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
-        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
-    QString text = QString::fromLatin1(bytes);
-    for (QChar &c : text) {
-        if (c.unicode() >= 0x80 && c.unicode() < 0xA0)
-            c = QChar(high[c.unicode() - 0x80]);
-    }
-    return text;
-}
-
 std::expected<QByteArray, QString> readFile(const QString &path)
 {
+    const QFileInfo info(path);
     QFile file(path);
+    if (!info.exists()) {
+        // Windows ignores case in file names, so a copied folder may mix it.
+        for (const QString &name : info.dir().entryList(QDir::Files)) {
+            if (name.compare(info.fileName(), Qt::CaseInsensitive) == 0)
+                file.setFileName(info.dir().filePath(name));
+        }
+    }
     if (!file.open(QIODevice::ReadOnly))
         return Error(QStringLiteral("Could not open %1: %2").arg(path, file.errorString()));
     QByteArray data = file.readAll();
     if (file.error() != QFileDevice::NoError)
         return Error(QStringLiteral("Could not read %1: %2").arg(path, file.errorString()));
     return data;
-}
-
-// Windows ignores case in file names, so a copied folder may mix it.
-std::expected<QByteArray, QString> readMemoFile(const QString &tablePath)
-{
-    const QFileInfo table(tablePath);
-    const QString wanted = table.completeBaseName() + QStringLiteral(".MB");
-    if (table.dir().exists(wanted))
-        return readFile(table.dir().filePath(wanted));
-    for (const QString &name : table.dir().entryList(QDir::Files)) {
-        if (name.compare(wanted, Qt::CaseInsensitive) == 0)
-            return readFile(table.dir().filePath(name));
-    }
-    return Error(QStringLiteral("The memo file %1 is missing.").arg(wanted));
 }
 
 // The .MB file, read when the first memo needs it: short memos are complete in
@@ -116,7 +94,9 @@ public:
     std::expected<QByteArrayView, QString> data()
     {
         if (!m_data) {
-            auto data = readMemoFile(m_tablePath);
+            auto data = readFile(
+                QFileInfo(m_tablePath).dir().filePath(QFileInfo(m_tablePath).completeBaseName()
+                                                      + QStringLiteral(".MB")));
             if (!data)
                 return Error(data.error());
             m_data = *std::move(data);
@@ -277,6 +257,21 @@ std::expected<QList<Field>, QString> readFields(Bytes &file, int version, int re
 }
 
 } // namespace
+
+// Qt converts Windows-1252 only when built with ICU, which not every platform has.
+QString fromWindows1252(QByteArrayView bytes)
+{
+    static constexpr std::array<char16_t, 32> high{
+        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+        0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+    QString text = QString::fromLatin1(bytes);
+    for (QChar &c : text) {
+        if (c.unicode() >= 0x80 && c.unicode() < 0xA0)
+            c = QChar(high[c.unicode() - 0x80]);
+    }
+    return text;
+}
 
 std::expected<ParadoxTable, QString> readParadoxTable(const QString &path)
 {
