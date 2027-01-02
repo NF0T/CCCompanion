@@ -2,6 +2,8 @@
 
 #include "logbook/Contact.h"
 
+#include "core/Callsign.h"
+
 void normalize(Contact &contact)
 {
     contact.call = contact.call.trimmed().toUpper();
@@ -25,16 +27,11 @@ void normalize(Contact &contact)
 
 bool isTwoLetterCall(const QString &call)
 {
-    // A portable prefix or suffix is short too, so judge the longest part.
-    QString base;
-    for (const QString &part : call.split(QLatin1Char('/'))) {
-        if (part.size() > base.size())
-            base = part;
-    }
+    const QString base = Callsign(call).base(); // empty when it is not a call
     qsizetype letters = 0;
     while (letters < base.size() && base.at(base.size() - 1 - letters).isLetter())
         ++letters;
-    return letters > 0 && letters <= 2 && letters < base.size();
+    return letters == 1 || letters == 2;
 }
 
 QString callKey(const Contact &contact)

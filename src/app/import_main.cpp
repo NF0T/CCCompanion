@@ -55,7 +55,8 @@ int main(int argc, char *argv[])
     parser.addOptions({into, call, former, club, granted, only});
     parser.process(app);
 
-    if (parser.positionalArguments().size() != 1 || !parser.isSet(into) || !parser.isSet(call))
+    if (parser.positionalArguments().size() != 1 || parser.value(into).trimmed().isEmpty()
+        || parser.value(call).trimmed().isEmpty())
         parser.showHelp(1);
 
     CcLoggerImportOptions options;
@@ -66,14 +67,14 @@ int main(int argc, char *argv[])
         const QStringList p = text.split(QLatin1Char(':'));
         if (p.size() != 4)
             return fail(QStringLiteral("Not a certificate: %1").arg(text));
-        options.granted.append({p[0].toLower(), p[1], p[2].toUpper(), p[3].toUpper()});
+        options.granted.append({p[0], p[1], p[2], p[3]});
     }
     for (const QString &text : parser.values(only)) {
         const QStringList p = text.split(QLatin1Char(':'));
         const QDate date = p.size() == 2 ? QDate::fromString(p[1], Qt::ISODate) : QDate();
-        if (!date.isValid())
+        if (!date.isValid() || p[0].trimmed().isEmpty())
             return fail(QStringLiteral("Not a call and date: %1").arg(text));
-        options.only.append({p[0].toUpper(), date});
+        options.only.append({p[0], date});
     }
 
     const QDir source(parser.positionalArguments().first());
@@ -99,5 +100,9 @@ int main(int argc, char *argv[])
         out << "To review:\n";
     for (const auto &[issue, count] : report->reviewItems.asKeyValueRange())
         out << "  " << issue << ": " << count << '\n';
+    for (const auto &track : report->grantedUnused) {
+        out << "No claim added for the certificate " << track.award << ':' << track.level << ':'
+            << track.band << ':' << track.mode << '\n';
+    }
     return 0;
 }

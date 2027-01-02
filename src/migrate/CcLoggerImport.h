@@ -27,7 +27,7 @@ struct CcLoggerImportOptions
         QString award, level, band, mode;
         bool operator==(const Track &) const = default;
     };
-    QList<Track> granted;
+    QList<Track> granted; // award is points, cert_hunter, alphabet or ben_franklin
 
     // When not empty, only these contacts are imported.
     struct Pick
@@ -46,6 +46,7 @@ struct CcLoggerImportReport
     int contactsAdded = 0; // more than one for a contact made under two calls
     int claimsAdded = 0;
     QMap<QString, int> reviewItems; // by issue
+    QList<CcLoggerImportOptions::Track> grantedUnused; // matched no claim added now
 };
 
 // Adds the contacts of a ccLogger log (its Contacts.DB) that were not imported before, or nothing

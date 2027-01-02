@@ -67,27 +67,21 @@ private:
 
 std::expected<QByteArray, QString> readFile(const QString &path)
 {
+    const QFileInfo info(path);
     QFile file(path);
+    if (!info.exists()) {
+        // Windows ignores case in file names, so a copied folder may mix it.
+        for (const QString &name : info.dir().entryList(QDir::Files)) {
+            if (name.compare(info.fileName(), Qt::CaseInsensitive) == 0)
+                file.setFileName(info.dir().filePath(name));
+        }
+    }
     if (!file.open(QIODevice::ReadOnly))
         return Error(QStringLiteral("Could not open %1: %2").arg(path, file.errorString()));
     QByteArray data = file.readAll();
     if (file.error() != QFileDevice::NoError)
         return Error(QStringLiteral("Could not read %1: %2").arg(path, file.errorString()));
     return data;
-}
-
-// Windows ignores case in file names, so a copied folder may mix it.
-std::expected<QByteArray, QString> readMemoFile(const QString &tablePath)
-{
-    const QFileInfo table(tablePath);
-    const QString wanted = table.completeBaseName() + QStringLiteral(".MB");
-    if (table.dir().exists(wanted))
-        return readFile(table.dir().filePath(wanted));
-    for (const QString &name : table.dir().entryList(QDir::Files)) {
-        if (name.compare(wanted, Qt::CaseInsensitive) == 0)
-            return readFile(table.dir().filePath(name));
-    }
-    return Error(QStringLiteral("The memo file %1 is missing.").arg(wanted));
 }
 
 // The .MB file, read when the first memo needs it: short memos are complete in
@@ -100,7 +94,9 @@ public:
     std::expected<QByteArrayView, QString> data()
     {
         if (!m_data) {
-            auto data = readMemoFile(m_tablePath);
+            auto data = readFile(
+                QFileInfo(m_tablePath).dir().filePath(QFileInfo(m_tablePath).completeBaseName()
+                                                      + QStringLiteral(".MB")));
             if (!data)
                 return Error(data.error());
             m_data = *std::move(data);

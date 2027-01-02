@@ -26,7 +26,7 @@ private:
         ParadoxTable t;
         t.fields = QStringLiteral("Callsign Mobile State Date Time Frequency Band Mode OpState Mycall "
                                   "Operator MyAltCall QSL_Rec QSL_Sent AltQSLSent PointAward "
-                                  "PointAwardCat AwdCertHunt AwdCertHuntEnd Address")
+                                  "PointAwardCat AwdCertHunt AwdCertHuntEnd AwdWAS Address")
                        .split(u' ');
         for (const QVariantMap &record : records) {
             QVariantMap all{{"Callsign", "Q1ABC"}, {"State", "IA"}, {"Date", QDate(2026, 3, 4)},
@@ -63,7 +63,9 @@ private slots:
         m_options.formerCalls = {QStringLiteral("Q0OLD")};
         m_options.clubCalls = {QStringLiteral("Q0CLB")};
         m_options.granted = {{QStringLiteral("points"), QStringLiteral("100"), QStringLiteral("40M"),
-                              QStringLiteral("SSB")}};
+                              QStringLiteral("SSB")},
+                             {QStringLiteral("points"), QStringLiteral("500"), QStringLiteral("20M"),
+                              QStringLiteral("PSK31")}};
     }
 
     void importsContactsAndClaims()
@@ -80,6 +82,11 @@ private slots:
             {{"Callsign", "Q3ABC"}, {"Mycall", {}}, {"Operator", "Q0OLD"}, {"AwdCertHunt", true},
              {"AwdCertHuntEnd", "100"}},
             {{"Callsign", "Q4ABC"}, {"Mycall", {}}},
+            {{"Callsign", "Q5ABC"}, {"Mode", "PSK31"}, {"Band", "20M"}, {"PointAward", "500"},
+             {"PointAwardCat", "Calls"}},
+            // Claimed by the club, and an award the import does not know.
+            {{"Callsign", "Q6ABC"}, {"Mycall", "Q0CLB"}, {"PointAward", "100"}, {"PointAwardCat", "Calls"},
+             {"AwdWAS", true}},
         });
         const auto r = importCcLogger(m_db->connection(), t, m_options);
         QVERIFY2(r, qPrintable(r ? QString() : r.error()));
@@ -91,19 +98,21 @@ private slots:
                  QStringLiteral("Q1ABC,01:02:03Z,SSB,MO,Q0AAA,S,1 Q1ABC,01:02:03Z,SSB,MO,Q0CLB,D,1 "
                                 "Q1ABC,01:02:40Z,SSB,KS,Q0AAA,S,1 Q1ABC,02:02:40Z,SSB,MO,Q0AAA,S,0 "
                                 "Q2ABC,01:02:03Z,PSK,MO,Q0AAA,S,0 Q3ABC,01:02:03Z,SSB,MO,Q0OLD,S,0 "
-                                "Q4ABC,01:02:03Z,SSB,MO,?,S,0"));
-        // Only the certificate the operator holds is granted.
+                                "Q4ABC,01:02:03Z,SSB,MO,?,S,0 Q5ABC,01:02:03Z,PSK,MO,Q0AAA,S,0 "
+                                "Q6ABC,01:02:03Z,SSB,MO,Q0CLB,S,0"));
+        // Only the certificates in the options are granted.
         QCOMPARE(rows(QStringLiteral(
                      "SELECT call_key || ',' || award || ',' || level || ',' || reuse_group || ',' || status "
                      "|| ',' || a.name FROM claim JOIN applicant a ON a.id = applicant_id ORDER BY 1")),
                  QStringLiteral("Q1ABC,points,100,points,granted,Q0AAA Q2ABC,points,100,points,planned,Q0AAA "
-                                "Q3ABC,cert_hunter,100,cert_hunter,planned,Q0AAA"));
+                                "Q3ABC,cert_hunter,100,cert_hunter,planned,Q0AAA "
+                                "Q5ABC,points,500,points,granted,Q0AAA Q6ABC,points,100,points,planned,Q0CLB"));
         QCOMPARE(rows(QStringLiteral("SELECT original ->> 'Address' FROM import_record "
                                      "WHERE original ->> 'Address' <> ''")),
                  QStringLiteral("1 Main St"));
         QCOMPARE(rows(QStringLiteral("SELECT issue || ',' || call FROM review_item "
-                                     "JOIN contact c ON c.id = contact_id")),
-                 QStringLiteral("own_call_missing,Q4ABC"));
+                                     "JOIN contact c ON c.id = contact_id ORDER BY call")),
+                 QStringLiteral("own_call_missing,Q4ABC award_not_imported,Q6ABC"));
     }
 
     void importingAgainKeepsEdits()
