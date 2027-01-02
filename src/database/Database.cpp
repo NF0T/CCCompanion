@@ -74,7 +74,7 @@ std::expected<void, QString> Database::prepare(const QList<Migration> &migration
         return std::unexpected(applicationId.error());
 
     const bool isNew = *objects == 0;
-    if (!isNew && *applicationId != kApplicationId)
+    if (*applicationId != kApplicationId && !(isNew && *applicationId == 0))
         return std::unexpected(QStringLiteral("This file is not a CC Companion logbook."));
 
     int current = 0;
@@ -90,8 +90,7 @@ std::expected<void, QString> Database::prepare(const QList<Migration> &migration
             QStringLiteral("This logbook was written by a newer version of CC Companion."));
     }
 
-    for (const QString &pragma : {QStringLiteral("PRAGMA busy_timeout = 5000"),
-                                  QStringLiteral("PRAGMA journal_mode = WAL"),
+    for (const QString &pragma : {QStringLiteral("PRAGMA journal_mode = WAL"),
                                   QStringLiteral("PRAGMA foreign_keys = ON")}) {
         if (auto r = Sql::run(m_db, pragma); !r)
             return std::unexpected(r.error());
@@ -104,16 +103,15 @@ std::expected<void, QString> Database::prepare(const QList<Migration> &migration
     if (*foreignKeys != 1)
         return std::unexpected(QStringLiteral("This SQLite build does not enforce foreign keys."));
 
+    if (!isNew && current < newest) {
+        if (auto r = backUp(current); !r)
+            return r;
+    }
     for (const Migration &migration : migrations) {
         if (migration.version <= current)
             continue;
-        if (current > 0) {
-            if (auto r = backUp(current); !r)
-                return r;
-        }
         if (auto r = apply(migration); !r)
             return r;
-        current = migration.version;
     }
     return {};
 }

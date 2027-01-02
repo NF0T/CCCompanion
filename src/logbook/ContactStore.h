@@ -10,6 +10,7 @@
 #include <expected>
 
 // Reads and writes contacts, own calls and claims in an open logbook.
+// Must not outlive the Database whose connection it uses.
 class ContactStore
 {
 public:

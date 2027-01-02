@@ -16,6 +16,7 @@ void normalize(Contact &contact)
           std::pair{QStringLiteral("/P"), Designator::Portable}}) {
         if (contact.call.endsWith(suffix)) {
             contact.call.chop(suffix.size());
+            contact.call = contact.call.trimmed();
             contact.designator = designator;
             break;
         }
@@ -27,7 +28,8 @@ QString callKey(const Contact &contact)
     QString key = contact.call;
     if (contact.designator != Designator::Fixed) {
         key += contact.designator == Designator::Mobile ? QStringLiteral("/M") : QStringLiteral("/P");
-        key += QLatin1Char('@') + contact.state;
+        key += QLatin1Char('@')
+            + (contact.state.isEmpty() ? contact.country.trimmed().toUpper() : contact.state);
     }
     if (contact.holder > 1)
         key += QLatin1Char('#') + QString::number(contact.holder);

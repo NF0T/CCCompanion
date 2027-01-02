@@ -84,7 +84,9 @@ struct Claim
     qint64 applicantId = 0;
     qint64 contactId = 0;
     QString award;
-    bool progressive = false; // 100, 500, 1000... Points: a call is spent once
+    // Awards in one group never reuse a call on the same band and mode, such as
+    // all the Points levels. Empty when the award may reuse calls.
+    QString reuseGroup;
     QString level;
     QString section;
     QString ruleSet;
@@ -95,6 +97,6 @@ struct Claim
 void normalize(Contact &contact);
 
 // Identifies a station the way the award rules count "a new call": the call,
-// plus the state for /M and /P, plus the holder when a call was reissued.
+// plus the state (or country) for /M and /P, plus the holder when a call was reissued.
 // Expects a normalized contact.
 QString callKey(const Contact &contact);

@@ -64,7 +64,8 @@ contacts: one per own call (personal, club, special event) and per state on a
 state line. They are linked in a `contact_group`. Award claims belong to an
 `applicant` (a person or a club), never to a callsign: a person's former calls
 share their history, a club has its own, and special event calls have none.
-The database enforces this and the no-reuse rule for progressive awards.
+The database enforces this, and the no-reuse rule within each `reuse_group` of
+awards (all Points levels are one group, Certificate Hunter another).
 
 **Schema changes** are always a new migration. Never alter an existing one.
 

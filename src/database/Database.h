@@ -30,7 +30,7 @@ public:
     Database &operator=(const Database &) = delete;
 
     // Creates the file if needed and brings its schema up to date. An existing
-    // logbook is copied beside itself before each migration.
+    // logbook is copied beside itself before an upgrade.
     [[nodiscard]] std::expected<void, QString> open(
         const QString &path, const QList<Migration> &migrations = schemaMigrations());
     void close();

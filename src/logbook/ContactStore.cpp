@@ -304,11 +304,12 @@ std::expected<qint64, QString> ContactStore::addClaim(const Claim &claim)
     auto query = Sql::run(
         m_db,
         QStringLiteral("INSERT INTO claim (applicant_id, contact_id, call_key, band, mode, award, "
-                       "progressive, level, section, rule_set, status) "
+                       "reuse_group, level, section, rule_set, status) "
                        "SELECT ?, id, call_key, band, mode, ?, ?, ?, ?, ?, ? "
                        "FROM contact WHERE id = ?"),
-        {claim.applicantId, text(claim.award), int(claim.progressive), text(claim.level),
-         text(claim.section), text(claim.ruleSet), toText(claim.status), claim.contactId});
+        {claim.applicantId, text(claim.award.trimmed()), text(claim.reuseGroup.trimmed()),
+         text(claim.level.trimmed()), text(claim.section.trimmed()), text(claim.ruleSet.trimmed()),
+         toText(claim.status), claim.contactId});
     if (!query)
         return std::unexpected(query.error());
     if (query->numRowsAffected() != 1)

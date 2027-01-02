@@ -24,7 +24,8 @@ CREATE TABLE own_call (
     applicant_id INTEGER REFERENCES applicant (id) ON DELETE RESTRICT,
     valid_from   TEXT,
     valid_to     TEXT,
-    CHECK ((kind = 'special_event') = (applicant_id IS NULL))
+    CHECK ((kind = 'special_event') = (applicant_id IS NULL)),
+    CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from)
 ) STRICT)"),
         // The same 1x1 call can be issued again for a later event.
         QStringLiteral(
@@ -44,7 +45,7 @@ CREATE TABLE contact_group (
 CREATE TABLE contact (
     id              INTEGER PRIMARY KEY,
     group_id        INTEGER REFERENCES contact_group (id) ON DELETE RESTRICT,
-    time_utc        TEXT NOT NULL,
+    time_utc        TEXT NOT NULL CHECK (time_utc GLOB '????-??-??T??:??:??Z'),
     band            TEXT NOT NULL CHECK (band <> ''),
     mode            TEXT NOT NULL CHECK (mode <> ''),
     freq_mhz        REAL,
@@ -89,9 +90,18 @@ CREATE TABLE contact (
         QStringLiteral("CREATE INDEX contact_by_call ON contact (call)"),
         QStringLiteral("CREATE INDEX contact_by_time ON contact (time_utc)"),
         QStringLiteral("CREATE INDEX contact_by_group ON contact (group_id)"),
+        QStringLiteral("CREATE INDEX contact_by_own_call ON contact (own_call_id)"),
         QStringLiteral(R"(
 CREATE TRIGGER contact_group_cleanup AFTER DELETE ON contact
 WHEN OLD.group_id IS NOT NULL
+BEGIN
+    DELETE FROM contact_group
+    WHERE id = OLD.group_id
+      AND NOT EXISTS (SELECT 1 FROM contact WHERE group_id = OLD.group_id);
+END)"),
+        QStringLiteral(R"(
+CREATE TRIGGER contact_group_cleanup_update AFTER UPDATE OF group_id ON contact
+WHEN OLD.group_id IS NOT NULL AND NEW.group_id IS NOT OLD.group_id
 BEGIN
     DELETE FROM contact_group
     WHERE id = OLD.group_id
@@ -102,6 +112,9 @@ END)"),
         // no-reuse index can see them. The foreign key keeps them in step: an
         // edit that would make two claims collide is refused.
         // A claimed contact cannot be deleted until the claim is removed.
+        // Awards that may not reuse each other's calls share a reuse_group: all
+        // the Points levels are one group, Certificate Hunter is another. Empty
+        // means the award may reuse calls.
         QStringLiteral(R"(
 CREATE TABLE claim (
     id           INTEGER PRIMARY KEY,
@@ -111,7 +124,7 @@ CREATE TABLE claim (
     band         TEXT NOT NULL,
     mode         TEXT NOT NULL,
     award        TEXT NOT NULL CHECK (award <> ''),
-    progressive  INTEGER NOT NULL CHECK (progressive IN (0, 1)),
+    reuse_group  TEXT NOT NULL DEFAULT '',
     level        TEXT NOT NULL DEFAULT '',
     section      TEXT NOT NULL DEFAULT '',
     rule_set     TEXT NOT NULL DEFAULT '',
@@ -124,16 +137,20 @@ CREATE TABLE claim (
 ) STRICT)"),
         QStringLiteral(R"(
 CREATE UNIQUE INDEX claim_no_reuse
-    ON claim (applicant_id, band, mode, call_key) WHERE progressive = 1)"),
+    ON claim (applicant_id, reuse_group, band, mode, call_key) WHERE reuse_group <> '')"),
         QStringLiteral("CREATE INDEX claim_by_contact ON claim (contact_id)"),
 
         // A claim must belong to whoever made the contact. An unknown own call
-        // is allowed, because imported claims exist on such contacts.
+        // is allowed, because imported claims exist on such contacts, but then
+        // all its claims must agree, or the call could never be filled in.
         QStringLiteral(R"(
 CREATE TRIGGER claim_applicant_insert BEFORE INSERT ON claim
 WHEN EXISTS (
     SELECT 1 FROM contact c JOIN own_call o ON o.id = c.own_call_id
     WHERE c.id = NEW.contact_id AND o.applicant_id IS NOT NEW.applicant_id)
+  OR EXISTS (
+    SELECT 1 FROM claim
+    WHERE contact_id = NEW.contact_id AND applicant_id <> NEW.applicant_id)
 BEGIN
     SELECT raise(ABORT, 'This contact was not made by the award applicant');
 END)"),
@@ -142,17 +159,29 @@ CREATE TRIGGER claim_applicant_update BEFORE UPDATE OF applicant_id, contact_id 
 WHEN EXISTS (
     SELECT 1 FROM contact c JOIN own_call o ON o.id = c.own_call_id
     WHERE c.id = NEW.contact_id AND o.applicant_id IS NOT NEW.applicant_id)
+  OR EXISTS (
+    SELECT 1 FROM claim
+    WHERE contact_id = NEW.contact_id AND applicant_id <> NEW.applicant_id AND id <> OLD.id)
 BEGIN
     SELECT raise(ABORT, 'This contact was not made by the award applicant');
 END)"),
         QStringLiteral(R"(
 CREATE TRIGGER contact_own_call_update BEFORE UPDATE OF own_call_id ON contact
-WHEN NEW.own_call_id IS NOT NULL AND EXISTS (
+WHEN NEW.own_call_id IS NOT OLD.own_call_id AND EXISTS (
     SELECT 1 FROM claim
     WHERE contact_id = OLD.id
       AND applicant_id IS NOT (SELECT applicant_id FROM own_call WHERE id = NEW.own_call_id))
 BEGIN
-    SELECT raise(ABORT, 'This contact is claimed on an award by another applicant');
+    SELECT raise(ABORT, 'This contact is claimed on an award, so its own call must be one of the applicant''s');
+END)"),
+        // A planned claim follows its contact. One that has been sent in names
+        // a band and mode that cannot change behind the club's back.
+        QStringLiteral(R"(
+CREATE TRIGGER contact_track_update BEFORE UPDATE OF band, mode ON contact
+WHEN (NEW.band <> OLD.band OR NEW.mode <> OLD.mode) AND EXISTS (
+    SELECT 1 FROM claim WHERE contact_id = OLD.id AND status <> 'planned')
+BEGIN
+    SELECT raise(ABORT, 'This contact is on a submitted award, so its band and mode cannot change');
 END)"),
         QStringLiteral(R"(
 CREATE TRIGGER own_call_applicant_update BEFORE UPDATE OF applicant_id ON own_call
@@ -180,33 +209,8 @@ CREATE TABLE station_note (
     kind     TEXT NOT NULL CHECK (kind <> ''),
     value    TEXT NOT NULL DEFAULT '',
     source   TEXT NOT NULL CHECK (source IN ('manual', 'import', 'netlogger')),
-    noted_on TEXT NOT NULL,
+    noted_on TEXT NOT NULL CHECK (noted_on GLOB '????-??-??'),
     UNIQUE (call, kind, value, source, noted_on)
-) STRICT)"),
-
-        QStringLiteral(R"(
-CREATE TABLE station_setup (
-    id         INTEGER PRIMARY KEY,
-    name       TEXT NOT NULL UNIQUE CHECK (name <> ''),
-    designator TEXT NOT NULL DEFAULT '' CHECK (designator IN ('', 'M', 'P')),
-    location   TEXT NOT NULL DEFAULT '',
-    grid       TEXT NOT NULL DEFAULT '',
-    rig        TEXT NOT NULL DEFAULT '',
-    antenna    TEXT NOT NULL DEFAULT '',
-    power_w    REAL,
-    archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
-) STRICT)"),
-        QStringLiteral(R"(
-CREATE TABLE station_setup_state (
-    setup_id INTEGER NOT NULL REFERENCES station_setup (id) ON DELETE CASCADE,
-    state    TEXT NOT NULL CHECK (state <> ''),
-    PRIMARY KEY (setup_id, state)
-) STRICT)"),
-        QStringLiteral(R"(
-CREATE TABLE station_setup_call (
-    setup_id    INTEGER NOT NULL REFERENCES station_setup (id) ON DELETE CASCADE,
-    own_call_id INTEGER NOT NULL REFERENCES own_call (id) ON DELETE RESTRICT,
-    PRIMARY KEY (setup_id, own_call_id)
 ) STRICT)"),
     }};
 }

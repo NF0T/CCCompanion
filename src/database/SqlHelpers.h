@@ -25,31 +25,35 @@ namespace Sql {
     return query;
 }
 
-// Rolls back unless commit() succeeds.
+// Rolls back unless commit() succeeds. A savepoint rather than BEGIN, so that an
+// operation with its own transaction can run inside a larger one.
 class Transaction
 {
 public:
     explicit Transaction(const QSqlDatabase &db) : m_db(db) {}
     ~Transaction()
     {
-        if (m_active)
-            m_db.rollback();
+        if (!m_active)
+            return;
+        QSqlQuery query(m_db);
+        query.exec(QStringLiteral("ROLLBACK TO cccompanion"));
+        query.exec(QStringLiteral("RELEASE cccompanion"));
     }
     Transaction(const Transaction &) = delete;
     Transaction &operator=(const Transaction &) = delete;
 
     [[nodiscard]] std::expected<void, QString> begin()
     {
-        if (!m_db.transaction())
-            return std::unexpected(m_db.lastError().text());
+        if (auto r = run(m_db, QStringLiteral("SAVEPOINT cccompanion")); !r)
+            return std::unexpected(r.error());
         m_active = true;
         return {};
     }
 
     [[nodiscard]] std::expected<void, QString> commit()
     {
-        if (!m_db.commit())
-            return std::unexpected(m_db.lastError().text());
+        if (auto r = run(m_db, QStringLiteral("RELEASE cccompanion")); !r)
+            return std::unexpected(r.error());
         m_active = false;
         return {};
     }

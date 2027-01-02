@@ -16,12 +16,15 @@ int main(int argc, char *argv[])
     QApplication::setApplicationDisplayName(QStringLiteral("CC Companion"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
 
-    const QDir dataDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QDir dataDir(dataPath);
     const QString logbook = dataDir.filePath(QStringLiteral("logbook.db"));
     Database database;
     std::expected<void, QString> opened;
-    if (!dataDir.mkpath(QStringLiteral(".")))
-        opened = std::unexpected(QStringLiteral("The data folder could not be created."));
+    // QDir treats an empty path as the current folder.
+    if (dataPath.isEmpty() || !dataDir.mkpath(QStringLiteral(".")))
+        opened = std::unexpected(
+            QApplication::translate("main", "The data folder could not be created."));
     else
         opened = database.open(logbook);
     if (!opened) {
